@@ -1,0 +1,10 @@
+# pnpm settings only: this repo is not a workspace.
+
+overrides:
+  # javascript-obfuscator > @vercel/blob > ... > @vercel/cli-config pins zod 4.1.11 (GHSA-mrhx-c7xc-m3w5).
+  # Drop this once that chain ships a patched zod.
+  "zod@<4.6.6": "4.6.7"
+
+# esbuild's postinstall only swaps its launcher for the native binary; it works without it.
+ignoredBuiltDependencies:
+  - esbuild

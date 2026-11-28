@@ -17,12 +17,22 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      # Only ship what the browser needs: supabase/ holds SQL and edge functions, not web assets
-      - name: Stage static site
-        run: |
-          mkdir dist
-          cp index.html app.js cards.js games.js social.js style.css dist/
-          cp -r assets dist/
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install build tools
+        run: pnpm install --frozen-lockfile
+
+      # Only ship what the browser needs: supabase/ holds SQL and edge functions, not web assets.
+      # The JS and CSS are minified and the JS is obfuscated on the way (see scripts/build.mjs)
+      - name: Build static site
+        run: pnpm build
 
       - name: Deploy to server
         uses: GribouilleVert/sftp-deployments@main

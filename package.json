@@ -1,0 +1,13 @@
+{
+  "name": "tcg-isekaz-web",
+  "private": true,
+  "description": "Build tooling for the public website (the sources are plain browser scripts, not modules)",
+  "packageManager": "pnpm@10.33.4",
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "javascript-obfuscator": "5.10.1"
+  }
+}

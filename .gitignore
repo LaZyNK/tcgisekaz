@@ -1,3 +1,7 @@
 .idea
 # Source images of the cards, uploaded to Supabase Storage by supabase/scripts/upload-card-images.ts: never commit it
 card-images/
+node_modules/
+
+# Output of "pnpm build": the site as it is deployed
+dist/
