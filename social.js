@@ -170,11 +170,11 @@ function showcaseHTML(list) {
   if (!list || !list.length) return `<p class="soc-muted">Aucune carte gradée pour l'instant.</p>`;
   return `<div class="pf-showcase">${list.map(s => { const c = cardOf(s.cardId); return c ? miniSlab(c, s.grade, s.bl) : ""; }).join("")}</div>`;
 }
-function miniSlab(c, grade, bl, extra = "") {
-  return `<div class="mini mini-slab rarity-${c.rarity} ${bl ? "is-bl" : ""}" title="${esc(c.name)}"><div class="mini-art" style="background-image:url('${c.image}')"></div><b>${bl ? "BL " : ""}${gradeText(grade)}</b><span>${esc(c.name)}</span>${extra}</div>`;
+function miniSlab(c, grade, bl, extra = "", sub = null) {
+  return `<div class="mini mini-slab zoomable rarity-${c.rarity} ${bl ? "is-bl" : ""}" data-zoom-card="${c.id}" data-zoom-grade="${grade}" data-zoom-bl="${bl ? 1 : 0}" ${sub ? `data-zoom-sub='${esc(JSON.stringify(sub))}'` : ""} title="${esc(c.name)} — clique pour agrandir"><div class="mini-art" style="background-image:url('${c.image}')"></div><b>${bl ? "BL " : ""}${gradeText(grade)}</b><span>${esc(c.name)}</span>${extra}</div>`;
 }
 function miniCard(c, qty, extra = "") {
-  return `<div class="mini rarity-${c.rarity}" title="${esc(c.name)}"><div class="mini-art" style="background-image:url('${c.image}')"></div>${qty ? `<b>×${qty}</b>` : ""}<span>${esc(c.name)}</span>${extra}</div>`;
+  return `<div class="mini zoomable rarity-${c.rarity}" data-zoom-card="${c.id}" title="${esc(c.name)} — clique pour agrandir"><div class="mini-art" style="background-image:url('${c.image}')"></div>${qty ? `<b>×${qty}</b>` : ""}<span>${esc(c.name)}</span>${extra}</div>`;
 }
 
 function profileCardHTML(p, mine) {
@@ -351,7 +351,7 @@ function tradeRow(t, kind) {
 }
 function listingRow(l, mine) {
   const c = cardOf(l.cardId); if (!c) return "";
-  const thumb = l.kind === "slab" ? miniSlab(c, l.slab.grade, l.slab.isBlackLabel) : miniCard(c, 0);
+  const thumb = l.kind === "slab" ? miniSlab(c, l.slab.grade, l.slab.isBlackLabel, "", l.slab.subgrades) : miniCard(c, 0);
   return `<div class="listing">${thumb}<div class="listing-info"><small class="soc-muted">${mine ? "Ton annonce" : "par " + esc(l.seller)}</small><b>🪙 ${l.price}</b>
     ${mine ? `<button class="btn-secondary soc-btn" data-mk-cancel="${l.id}">Retirer</button>` : `<button class="btn-primary soc-btn" data-mk-buy="${l.id}" data-price="${l.price}">ACHETER</button>`}</div></div>`;
 }
@@ -444,13 +444,13 @@ function pickerHTML(side, collection, slabs) {
   const cards = Object.entries(collection || {}).filter(([id, q]) => q > 0 && cardOf(id)).sort(([a], [b]) => a.localeCompare(b));
   const cardRows = cards.map(([id, q]) => {
     const c = cardOf(id), n = sel.cards[id] || 0;
-    return `<div class="pick-row ${n ? "on" : ""}"><span class="pick-name rarity-${c.rarity}">#${id} ${esc(c.name)} <small class="soc-muted">×${q}</small></span>
+    return `<div class="pick-row ${n ? "on" : ""}"><span class="pick-name zoomable rarity-${c.rarity}" data-zoom-card="${id}">#${id} ${esc(c.name)} <small class="soc-muted">×${q}</small></span>
       <span class="pick-step"><button data-pick-dec="${side}:${id}">−</button><b>${n}</b><button data-pick-inc="${side}:${id}:${q}">+</button></span></div>`;
   }).join("");
   const slabRows = groupSlabs(slabs || []).map(gr => {
     const s = gr.first, c = cardOf(s.cardId); if (!c) return "";
     const n = gr.uids.filter(u => sel.slabs.has(u)).length;
-    return `<div class="pick-row ${n ? "on" : ""}"><span class="pick-name rarity-${c.rarity}">${s.isBlackLabel ? "BL " : ""}${gradeText(s.grade)} · #${s.cardId} ${esc(c.name)}${gr.uids.length > 1 ? ` <small class="soc-muted">×${gr.uids.length}</small>` : ""}</span>
+    return `<div class="pick-row ${n ? "on" : ""}"><span class="pick-name zoomable rarity-${c.rarity}" data-zoom-card="${s.cardId}" data-zoom-grade="${s.grade}" data-zoom-bl="${s.isBlackLabel ? 1 : 0}">${s.isBlackLabel ? "BL " : ""}${gradeText(s.grade)} · #${s.cardId} ${esc(c.name)}${gr.uids.length > 1 ? ` <small class="soc-muted">×${gr.uids.length}</small>` : ""}</span>
       <span class="pick-step"><button data-pick-sdec="${side}:${gr.key}">−</button><b>${n}</b><button data-pick-sinc="${side}:${gr.key}">+</button></span></div>`;
   }).join("");
   return `<div class="pick-list">${cardRows || ""}${slabRows || ""}${!cardRows && !slabRows ? `<p class="soc-muted">Rien à proposer.</p>` : ""}</div>`;
@@ -507,10 +507,10 @@ function openSellModal() {
   modalBody().innerHTML = `
     <h2>VENDRE AU MARCHÉ</h2>
     <h4>Cartes normales <small class="soc-muted">(prix fixe, 1 exemplaire par clic)</small></h4>
-    <div class="pick-list">${cards.map(([id, q]) => { const c = cardOf(id); return `<div class="pick-row"><span class="pick-name rarity-${c.rarity}">#${id} ${esc(c.name)} <small class="soc-muted">×${q}</small></span>
+    <div class="pick-list">${cards.map(([id, q]) => { const c = cardOf(id); return `<div class="pick-row"><span class="pick-name zoomable rarity-${c.rarity}" data-zoom-card="${id}">#${id} ${esc(c.name)} <small class="soc-muted">×${q}</small></span>
       <button class="btn-secondary soc-btn" data-sell-card="${id}">Vendre 🪙 ${priceOf(c)}</button></div>`; }).join("") || `<p class="soc-muted">Aucune carte.</p>`}</div>
     <h4>Cartes gradées <small class="soc-muted">(tu fixes le prix : 20 à 100 000 🪙)</small></h4>
-    <div class="pick-list">${groupSlabs(state.gradedCards).map(gr => { const g = gr.first, c = cardOf(g.cardId); return c ? `<div class="pick-row"><span class="pick-name rarity-${c.rarity}">${g.isBlackLabel ? "BL " : ""}${gradeText(g.grade)} · #${g.cardId} ${esc(c.name)}${gr.uids.length > 1 ? ` <small class="soc-muted">×${gr.uids.length}</small>` : ""}</span>
+    <div class="pick-list">${groupSlabs(state.gradedCards).map(gr => { const g = gr.first, c = cardOf(g.cardId); return c ? `<div class="pick-row"><span class="pick-name zoomable rarity-${c.rarity}" data-zoom-card="${g.cardId}" data-zoom-grade="${g.grade}" data-zoom-bl="${g.isBlackLabel ? 1 : 0}" data-zoom-sub='${esc(JSON.stringify(g.subgrades || null))}'>${g.isBlackLabel ? "BL " : ""}${gradeText(g.grade)} · #${g.cardId} ${esc(c.name)}${gr.uids.length > 1 ? ` <small class="soc-muted">×${gr.uids.length}</small>` : ""}</span>
       <span class="pick-step"><input class="sell-price" id="price-${g.uid}" type="number" min="20" max="100000" placeholder="prix" style="width:90px"><button class="btn-secondary soc-btn" data-sell-slab="${g.uid}">Vendre 1</button></span></div>` : ""; }).join("") || `<p class="soc-muted">Aucune carte gradée.</p>`}</div>`;
 }
 async function sellCard(id) {
@@ -549,3 +549,29 @@ document.getElementById("monthly-box").addEventListener("click", async e => {
 
 // Lien de profil dans l'URL au chargement (visiteurs non connectés compris)
 if (location.hash.startsWith("#u=")) setTimeout(() => { if (!currentUser) openProfileFromHash(); }, 300);
+
+
+/* ====================== ZOOM SUR UNE CARTE ====================== */
+(function () {
+  const box = document.createElement("div");
+  box.id = "zoom-modal"; box.className = "modal hidden";
+  box.innerHTML = `<button class="modal-x" data-zclose aria-label="Fermer">✕</button><div id="zoom-body" class="zoom-body"></div>`;
+  document.body.appendChild(box);
+  const close = () => box.classList.add("hidden");
+  box.addEventListener("click", e => { if (!e.target.closest("#zoom-body > *")) close(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+  document.addEventListener("click", e => {
+    const t = e.target.closest("[data-zoom-card]");
+    if (!t || box.contains(t)) return;
+    const c = cardOf(t.dataset.zoomCard); if (!c) return;
+    let html;
+    if (t.dataset.zoomGrade) {
+      const grade = Number(t.dataset.zoomGrade);
+      let sub = null; try { sub = JSON.parse(t.dataset.zoomSub || "null"); } catch (_) {}
+      sub = sub || { centering: grade, corners: grade, edges: grade, surface: grade };
+      html = renderSlabHTML({ cardId: c.id, grade, isBlackLabel: t.dataset.zoomBl === "1", uid: "TCG ISEKAZ", subgrades: sub });
+    } else html = renderCardHTML(c);
+    document.getElementById("zoom-body").innerHTML = html;
+    box.classList.remove("hidden");
+  });
+})();

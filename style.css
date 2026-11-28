@@ -1108,7 +1108,7 @@ select {
 
 /* Dos de carte illustré (toutes éditions) */
 .flip-back {
-  background: url("assets/cards/back.webp?v=47") center / 100% 100% no-repeat, #12070a;
+  background: url("assets/cards/back.webp?v=48") center / 100% 100% no-repeat, #12070a;
   border: none;
   position: absolute;
 }
@@ -1187,7 +1187,7 @@ button:disabled.soc-btn { opacity: .45; cursor: not-allowed; }
 .shop-item.is-eq { border-color: var(--gold-hi); box-shadow: 0 0 12px rgba(217,180,90,.35); }
 .shop-prev { height: 62px; width: 100%; display: flex; align-items: center; justify-content: center; }
 .banner-prev { width: 100%; height: 100%; border-radius: 8px; background-size: cover; }
-.back-prev { width: 44px; height: 62px; border-radius: 6px; background: url("assets/cards/back.webp?v=47") center / 100% 100%; }
+.back-prev { width: 44px; height: 62px; border-radius: 6px; background: url("assets/cards/back.webp?v=48") center / 100% 100%; }
 .back-prev[data-back=azure] { filter: hue-rotate(190deg) saturate(1.3); } .back-prev[data-back=emerald] { filter: hue-rotate(110deg) saturate(1.2); }
 .back-prev[data-back=crimson] { filter: saturate(1.6) brightness(1.1); } .back-prev[data-back=gold] { filter: sepia(1) saturate(2.4) brightness(1.15); }
 
@@ -1249,3 +1249,13 @@ body[data-back=gold] .flip-back { filter: sepia(1) saturate(2.4) brightness(1.15
 #pack-modal .modal-content { margin: auto; padding: 1rem 0 2rem; }
 #pack-modal .modal-x { position: fixed; top: 14px; right: 18px; z-index: 5; width: 42px; height: 42px; border-radius: 50%; border: 1.5px solid var(--gold-line); background: rgba(10,6,8,.9); color: var(--gold-hi); font-size: 1.2rem; cursor: pointer; }
 #pack-modal .modal-x:hover { border-color: var(--gold-hi); box-shadow: 0 0 14px rgba(217,180,90,.4); }
+
+/* Zoom sur une carte (marché, échanges, profils) */
+.zoomable { cursor: zoom-in; }
+.mini.zoomable:hover { transform: translateY(-2px); border-color: var(--gold-hi); }
+#zoom-modal { z-index: 1500; display: flex; align-items: center; justify-content: center; overflow-y: auto; }
+#zoom-modal.hidden { display: none !important; }
+#zoom-modal .modal-x { position: fixed; top: 14px; right: 18px; z-index: 5; width: 42px; height: 42px; border-radius: 50%; border: 1.5px solid var(--gold-line); background: rgba(10,6,8,.9); color: var(--gold-hi); font-size: 1.2rem; cursor: pointer; }
+.zoom-body { zoom: 1.9; margin: auto; }
+.zoom-body .slab-wrapper { width: 250px; cursor: default; } .zoom-body .tcg-card { width: 230px; cursor: default; } .zoom-body .slab-wrapper .tcg-card { width: 100%; }
+@media (max-width: 700px) { .zoom-body { zoom: 1.35; } }
