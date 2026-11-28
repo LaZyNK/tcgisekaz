@@ -1,0 +1,35 @@
+name: Deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # Only ship what the browser needs: supabase/ holds SQL and edge functions, not web assets
+      - name: Stage static site
+        run: |
+          mkdir dist
+          cp index.html app.js cards.js games.js social.js style.css dist/
+          cp -r assets dist/
+
+      - name: Deploy to server
+        uses: GribouilleVert/sftp-deployments@main
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          port: ${{ secrets.SSH_PORT }}
+          user: ${{ secrets.SSH_USER }}
+          private_key: ${{ secrets.SSH_KEY }}
+          local_path: './dist'
+          remote_path: '/srv/www/isekaz/tgc'
