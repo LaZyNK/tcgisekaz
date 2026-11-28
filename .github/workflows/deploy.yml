@@ -35,3 +35,6 @@ jobs:
           remote_path: '/srv/www/isekaz/tgc'
           # The action's default keep=[] runs its loop once with an empty name and deletes the new version folder
           keep: '[".keep"]'
+          # The action tars local_path with its prefix, so the files extract under dist/
+          post_deploy_commands: |
+            mv dist/* . && rmdir dist
