@@ -73,6 +73,123 @@ function rollFrom(pool: Card[]): Card {
   return pool[0];
 }
 
+
+/* ---------------- Statistiques, quêtes, succès, cosmétiques (phase 3) ---------------- */
+const emptyStats = () => ({ packs: 0, grades: 0, wins: 0, recycled: 0, discoveries: 0, trades: 0, sales: 0, purchases: 0 });
+
+type Quest = { id: string; label: string; metric: string; target: number; coins?: number; gems?: number };
+const DAILY_QUESTS: Quest[] = [
+  { id: "d_packs2", label: "Ouvre 2 boosters", metric: "packs", target: 2, coins: 80 },
+  { id: "d_packs4", label: "Ouvre 4 boosters", metric: "packs", target: 4, coins: 140, gems: 2 },
+  { id: "d_grade1", label: "Gradue 1 carte", metric: "grades", target: 1, coins: 100 },
+  { id: "d_grade2", label: "Gradue 2 cartes", metric: "grades", target: 2, coins: 160, gems: 2 },
+  { id: "d_wins2", label: "Gagne 2 mini-jeux", metric: "wins", target: 2, coins: 90 },
+  { id: "d_recycle", label: "Recycle 6 cartes", metric: "recycled", target: 6, coins: 70 },
+  { id: "d_discover", label: "Découvre 2 nouvelles cartes", metric: "discoveries", target: 2, coins: 100, gems: 2 },
+  { id: "d_daily", label: "Récupère le bonus quotidien", metric: "daily", target: 1, coins: 50 },
+  { id: "d_deal", label: "Fais 1 échange ou 1 achat/vente au marché", metric: "deals", target: 1, coins: 120, gems: 3 },
+];
+const WEEKLY_QUESTS: Quest[] = [
+  { id: "w_packs", label: "Ouvre 15 boosters", metric: "packs", target: 15, coins: 200, gems: 12 },
+  { id: "w_grade", label: "Gradue 6 cartes", metric: "grades", target: 6, coins: 150, gems: 12 },
+  { id: "w_wins", label: "Gagne 12 mini-jeux", metric: "wins", target: 12, coins: 150, gems: 8 },
+  { id: "w_discover", label: "Découvre 10 nouvelles cartes", metric: "discoveries", target: 10, coins: 200, gems: 10 },
+  { id: "w_deal", label: "Fais 3 échanges ou achats/ventes au marché", metric: "deals", target: 3, coins: 150, gems: 15 },
+  { id: "w_daily", label: "Récupère 5 bonus quotidiens", metric: "daily", target: 5, coins: 100, gems: 10 },
+];
+function seeded(seed: string) {
+  let h = 1779033703 ^ seed.length;
+  for (let i = 0; i < seed.length; i++) { h = Math.imul(h ^ seed.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
+  return () => { h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+}
+function pickQuests(pool: Quest[], seed: string, n: number): Quest[] {
+  const r = seeded(seed), a = pool.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a.slice(0, n);
+}
+const weekKey = () => {
+  const d = new Date(parisDay() + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+};
+const monthKey = (back = 0) => {
+  const [y, m] = parisDay().split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 - back, 1));
+  return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
+};
+function track(s: any, metric: string, n = 1) {
+  if (n <= 0) return;
+  s.quests.d[metric] = (s.quests.d[metric] || 0) + n;
+  s.quests.w[metric] = (s.quests.w[metric] || 0) + n;
+}
+
+// Cosmétiques : clé "slot:id". Sans prix = récompense uniquement.
+type Cosm = { slot: "frame" | "cardback" | "banner" | "title"; price?: number; label?: string };
+const COSMETICS: Record<string, Cosm> = {
+  "frame:gold": { slot: "frame", price: 60 }, "frame:neon": { slot: "frame", price: 80 }, "frame:sakura": { slot: "frame", price: 80 },
+  "frame:flame": { slot: "frame", price: 120 }, "frame:frost": { slot: "frame", price: 120 },
+  "back:azure": { slot: "cardback", price: 40 }, "back:emerald": { slot: "cardback", price: 40 },
+  "back:crimson": { slot: "cardback", price: 40 }, "back:gold": { slot: "cardback", price: 80 },
+  "banner:dusk": { slot: "banner", price: 30 }, "banner:sakura": { slot: "banner", price: 30 }, "banner:abyss": { slot: "banner", price: 40 },
+  "banner:a091": { slot: "banner", price: 60 }, "banner:a092": { slot: "banner", price: 60 }, "banner:a100": { slot: "banner", price: 80 },
+  "banner:a101": { slot: "banner", price: 150 }, "banner:a102": { slot: "banner", price: 150 }, "banner:a103": { slot: "banner", price: 150 },
+  "banner:a104": { slot: "banner", price: 200 }, "banner:a105": { slot: "banner", price: 200 },
+  "title:apprenti": { slot: "title", price: 20, label: "Apprenti collectionneur" },
+  "title:chasseur": { slot: "title", price: 30, label: "Chasseur de secrètes" },
+  "title:gardien": { slot: "title", price: 40, label: "Gardien des Abysses" },
+  "title:voyageur": { slot: "title", price: 40, label: "Voyageur d'un autre monde" },
+  "title:r_packs": { slot: "title", label: "Ouvreur compulsif" },
+  "title:r_cards": { slot: "title", label: "Collectionneur complet" },
+  "title:r_isekaz": { slot: "title", label: "Maître Isekaz" },
+  "title:r_black": { slot: "title", label: "Black Label" },
+  "title:r_complete": { slot: "title", label: "Perfectionniste" },
+  "title:r_trader": { slot: "title", label: "Négociateur" },
+  "title:r_merchant": { slot: "title", label: "Marchand" },
+  "title:r_streak": { slot: "title", label: "Fidèle au poste" },
+};
+const titleLabel = (s: any, key: string) => COSMETICS[key]?.label ?? s.cosmetics.labels[key] ?? "";
+
+type Ach = { id: string; label: string; desc: string; reward: { coins?: number; gems?: number; title?: string }; prog: (s: any, c: Ctx) => [number, number] };
+const uniqueOwned = (s: any) => new Set<string>([...Object.keys(s.collection).filter((id) => s.collection[id] > 0), ...s.gradedCards.map((g: any) => g.cardId)]);
+const cnt = (cur: number, max: number): [number, number] => [Math.min(cur, max), max];
+const ACHIEVEMENTS: Ach[] = [
+  { id: "pk1", label: "Premier booster", desc: "Ouvre 1 booster", reward: { coins: 50 }, prog: (s) => cnt(s.stats.packs, 1) },
+  { id: "pk25", label: "Habitué", desc: "Ouvre 25 boosters", reward: { gems: 10 }, prog: (s) => cnt(s.stats.packs, 25) },
+  { id: "pk100", label: "Accro aux boosters", desc: "Ouvre 100 boosters", reward: { gems: 30 }, prog: (s) => cnt(s.stats.packs, 100) },
+  { id: "pk500", label: "Ouvreur compulsif", desc: "Ouvre 500 boosters", reward: { gems: 100, title: "title:r_packs" }, prog: (s) => cnt(s.stats.packs, 500) },
+  { id: "uc25", label: "Collectionneur", desc: "Possède 25 cartes différentes", reward: { coins: 100 }, prog: (s) => cnt(uniqueOwned(s).size, 25) },
+  { id: "uc60", label: "Grand collectionneur", desc: "Possède 60 cartes différentes", reward: { gems: 20 }, prog: (s) => cnt(uniqueOwned(s).size, 60) },
+  { id: "ucall", label: "Collection complète", desc: "Possède toutes les cartes", reward: { gems: 100, title: "title:r_cards" }, prog: (s, c) => cnt(uniqueOwned(s).size, c.list.length) },
+  { id: "sec1", label: "Chasseur de secrètes", desc: "Obtiens une carte secrète", reward: { gems: 20 }, prog: (s, c) => cnt([...uniqueOwned(s)].filter((id) => c.byId.get(id)?.rarity === "SEC").length, 1) },
+  { id: "isk5", label: "Voyageur d'un autre monde", desc: "Possède 5 cartes Isekaz différentes", reward: { gems: 25 }, prog: (s, c) => cnt([...uniqueOwned(s)].filter((id) => c.byId.get(id)?.edition === "E4").length, 5) },
+  { id: "iskall", label: "Maître Isekaz", desc: "Possède toutes les cartes Isekaz", reward: { gems: 80, title: "title:r_isekaz" }, prog: (s, c) => cnt([...uniqueOwned(s)].filter((id) => c.byId.get(id)?.edition === "E4").length, c.list.filter((x) => x.edition === "E4").length) },
+  { id: "gr1", label: "Premier grading", desc: "Gradue 1 carte", reward: { coins: 80 }, prog: (s) => cnt(s.stats.grades, 1) },
+  { id: "gr10", label: "Expert", desc: "Gradue 10 cartes", reward: { gems: 10 }, prog: (s) => cnt(s.stats.grades, 10) },
+  { id: "gr50", label: "Maître gradeur", desc: "Gradue 50 cartes", reward: { gems: 40 }, prog: (s) => cnt(s.stats.grades, 50) },
+  { id: "gem10", label: "Gem Mint", desc: "Obtiens une carte notée 10", reward: { gems: 15 }, prog: (s) => cnt(s.gradedCards.some((g: any) => g.grade === 10) ? 1 : 0, 1) },
+  { id: "black", label: "Black Label", desc: "Obtiens une carte Black Label", reward: { gems: 40, title: "title:r_black" }, prog: (s) => cnt(s.gradedCards.some((g: any) => g.isBlackLabel) ? 1 : 0, 1) },
+  { id: "cmp1", label: "Carte complète", desc: "Complète 1 carte (12 versions)", reward: { gems: 30 }, prog: (s) => cnt(Object.keys(s.completeGems).length, 1) },
+  { id: "cmp5", label: "Perfectionniste", desc: "Complète 5 cartes", reward: { gems: 100, title: "title:r_complete" }, prog: (s) => cnt(Object.keys(s.completeGems).length, 5) },
+  { id: "win10", label: "Bon joueur", desc: "Gagne 10 mini-jeux", reward: { coins: 150 }, prog: (s) => cnt(s.stats.wins, 10) },
+  { id: "win50", label: "Œil de lynx", desc: "Gagne 50 mini-jeux", reward: { gems: 25 }, prog: (s) => cnt(s.stats.wins, 50) },
+  { id: "tr1", label: "Premier échange", desc: "Termine 1 échange", reward: { gems: 10 }, prog: (s) => cnt(s.stats.trades, 1) },
+  { id: "tr10", label: "Négociateur", desc: "Termine 10 échanges", reward: { gems: 30, title: "title:r_trader" }, prog: (s) => cnt(s.stats.trades, 10) },
+  { id: "sl1", label: "Première vente", desc: "Vends 1 carte au marché", reward: { coins: 100 }, prog: (s) => cnt(s.stats.sales, 1) },
+  { id: "sl10", label: "Marchand", desc: "Vends 10 cartes au marché", reward: { gems: 25, title: "title:r_merchant" }, prog: (s) => cnt(s.stats.sales, 10) },
+  { id: "st7", label: "Une semaine !", desc: "Bonus quotidien 7 jours d'affilée", reward: { gems: 15 }, prog: (s) => cnt(s.dailyStreak || 0, 7) },
+  { id: "st30", label: "Fidèle au poste", desc: "Bonus quotidien 30 jours d'affilée", reward: { gems: 60, title: "title:r_streak" }, prog: (s) => cnt(s.dailyStreak || 0, 30) },
+  { id: "disc", label: "Membre de la communauté", desc: "Récupère les deux bonus Discord", reward: { gems: 10 }, prog: (s) => cnt((s.discordBonus ? 1 : 0) + (s.serverBonus ? 1 : 0), 2) },
+];
+
+// Marché : prix fixes pour les cartes normales (anti-abus) ; les cartes gradées sont à prix libre
+const MARKET_PRICE: Record<string, number> = { C: 10, UC: 25, R: 70, UR: 180, SEC: 400 };
+const MARKET_HANDMADE_PRICE = 1000, MARKET_TAX = 0.1, MARKET_MAX_LISTINGS = 20, SLAB_MIN_PRICE = 20, SLAB_MAX_PRICE = 100000;
+const TRADE_EXPIRY_MS = 7 * 86400000, TRADE_MAX_PENDING = 10, TRADE_MAX_ITEMS = 30;
+const MONTHLY_REWARDS = [
+  { max: 1, coins: 500, gems: 150, champ: true }, { max: 2, coins: 300, gems: 100 }, { max: 3, coins: 200, gems: 60 }, { max: 10, coins: 100, gems: 25 },
+];
+const NAME_RE = /^[A-Za-z0-9._-]{3,24}$/, NAME_COOLDOWN_MS = 7 * 86400000;
+
 /* ---------------- État de jeu ---------------- */
 function freshState(): any {
   return {
@@ -95,6 +212,18 @@ function normalize(s: any): any {
   if (s.discordBonus && !s.discordGems) { s.discordGems = true; s.gems += DISCORD_GEMS; }
   if (s.serverBonus && !s.serverGems) { s.serverGems = true; s.gems += SERVER_GEMS; }
   if (!s.games || s.games.day !== parisDay()) s.games = { day: parisDay(), pixel: 0, zoom: 0 };
+  s.stats = { ...emptyStats(), ...(s.stats && typeof s.stats === "object" ? s.stats : {}) };
+  const q = s.quests && typeof s.quests === "object" ? s.quests : {};
+  if (q.day !== parisDay()) { q.day = parisDay(); q.d = {}; }
+  if (q.week !== weekKey()) { q.week = weekKey(); q.w = {}; }
+  q.d = q.d || {}; q.w = q.w || {};
+  q.claimed = Object.fromEntries(Object.entries(q.claimed || {}).filter(([k]) => k.endsWith("@" + q.day) || k.endsWith("@" + q.week)));
+  s.quests = q;
+  const cs = s.cosmetics && typeof s.cosmetics === "object" ? s.cosmetics : {};
+  cs.owned = cs.owned || {}; cs.equipped = cs.equipped || {}; cs.labels = cs.labels || {};
+  s.cosmetics = cs;
+  if (!s.achieved || typeof s.achieved !== "object") s.achieved = {};
+  if (!s.monthlyClaimed || typeof s.monthlyClaimed !== "object") s.monthlyClaimed = {};
   return s;
 }
 
@@ -141,7 +270,7 @@ function duplicateSlabs(s: any): any[] {
 const removeSlabs = (s: any, list: any[]) => { const set = new Set(list); s.gradedCards = s.gradedCards.filter((g: any) => !set.has(g)); };
 
 // État renvoyé au navigateur : sans les données privées du serveur
-const publicState = (s: any) => { const { _pending, ...rest } = s; return rest; };
+const publicState = (s: any) => { const { _pending, _extras, ...rest } = s; return rest; };
 
 /* ---------------- Import de la progression d'un invité (une seule fois, plafonné) ---------------- */
 function sanitizeImport(g: any, byId: Map<string, Card>): any {
@@ -182,10 +311,155 @@ function newUid(s: any): string {
 
 /* ---------------- Actions ---------------- */
 type Ctx = { user: any; byId: Map<string, Card>; list: Card[]; body: any };
-type Out = { result?: Record<string, unknown> };
+type Out = { result?: Record<string, unknown>; ops?: Record<string, unknown>[] };
+
+
+/* ---------------- Aides phase 3 ---------------- */
+function giveReward(s: any, r: { coins?: number; gems?: number; title?: string }) {
+  if (r.coins) s.coins += r.coins;
+  if (r.gems) s.gems += r.gems;
+  if (r.title) s.cosmetics.owned[r.title] = true;
+}
+function achievementsView(s: any, c: Ctx) {
+  return ACHIEVEMENTS.map((a) => { const [cur, max] = a.prog(s, c); return { id: a.id, label: a.label, desc: a.desc, reward: a.reward, cur, max, done: !!s.achieved[a.id], ready: cur >= max && !s.achieved[a.id], rewardTitle: a.reward.title ? COSMETICS[a.reward.title]?.label : undefined }; });
+}
+function questsView(s: any) {
+  const mk = (list: Quest[], period: string) => list.map((q) => ({ ...q, progress: Math.min(q.target, (period === s.quests.day ? s.quests.d : s.quests.w)[q.metric] || 0), claimed: !!s.quests.claimed[q.id + "@" + period] }));
+  return {
+    daily: mk(pickQuests(DAILY_QUESTS, "d:" + s.quests.day, 3), s.quests.day),
+    weekly: mk(pickQuests(WEEKLY_QUESTS, "w:" + s.quests.week, 3), s.quests.week),
+    day: s.quests.day, week: s.quests.week,
+  };
+}
+
+async function myProfile(userId: string) {
+  const { data } = await db.from("profiles").select("*").eq("user_id", userId).maybeSingle();
+  return data as any;
+}
+async function findProfile(name: string) {
+  if (!name) return null;
+  const { data } = await db.from("profiles").select("*").ilike("username", name.replace(/[%\\]/g, ""));
+  return ((data ?? []) as any[]).find((r) => r.username.toLowerCase() === name.toLowerCase()) ?? null;
+}
+async function profileNames(ids: string[]) {
+  const m = new Map<string, any>();
+  if (!ids.length) return m;
+  const { data } = await db.from("profiles").select("user_id, username, title, frame, avatar_url, is_public").in("user_id", ids);
+  for (const r of (data ?? []) as any[]) if (r.is_public) m.set(r.user_id, { username: r.username, title: r.title, frame: r.frame, avatar_url: r.avatar_url });
+  return m;
+}
+async function publicProfile(row: any, withExtras = false, withTrade = false) {
+  if (!row) return null;
+  const out: any = {
+    username: row.username, level: row.level, score: row.score, unique_cards: row.unique_cards, total_cards: row.total_cards,
+    graded_count: row.graded_count, best_grade: row.best_grade, graded_pairs: row.graded_pairs, complete_cards: row.complete_cards,
+    title: row.title, banner: row.banner, frame: row.frame, bio: row.bio, avatar_url: row.avatar_url, showcase: row.showcase, is_public: row.is_public,
+  };
+  if (withExtras) out.name_changed_at = row.name_changed_at;
+  if (withTrade) {
+    const sv = await loadSave(row.user_id);
+    if (sv) {
+      const d = normalize(structuredClone(sv.data));
+      out.collection = d.collection;
+      out.slabs = d.gradedCards.slice(0, 300).map((g: any) => ({ uid: g.uid, cardId: g.cardId, grade: g.grade, isBlackLabel: !!g.isBlackLabel }));
+    }
+  }
+  return out;
+}
+async function monthRows(month: string) {
+  const { data } = await db.from("monthly_stats").select("user_id, graded, updated_at").eq("month", month);
+  return ((data ?? []) as any[]).filter((r) => r.graded > 0).sort((a, b) => b.graded - a.graded || Date.parse(a.updated_at) - Date.parse(b.updated_at));
+}
+function claimInfo(s: any, month: string, rows: any[], userId: string) {
+  const idx = rows.findIndex((r) => r.user_id === userId);
+  if (idx < 0 || idx >= 10 || s.monthlyClaimed[month]) return null;
+  const rank = idx + 1, tier = MONTHLY_REWARDS.find((t) => rank <= t.max)!;
+  return { month, rank, graded: rows[idx].graded, coins: tier.coins, gems: tier.gems, champ: !!(tier as any).champ };
+}
+
+// Échanges : { cards: {id: qty}, slabs: [uid] }
+function normItems(x: any): { cards: Record<string, number>; slabs: string[] } {
+  const cards: Record<string, number> = {};
+  for (const [id, q] of Object.entries((x && x.cards) || {})) { const n = Math.floor(Number(q)); if (n > 0 && n <= 30) cards[id] = n; }
+  const slabs = Array.isArray(x?.slabs) ? [...new Set(x.slabs.map(String))].slice(0, 30) as string[] : [];
+  return { cards, slabs };
+}
+const itemCount = (i: { cards: Record<string, number>; slabs: string[] }) => Object.values(i.cards).reduce((n, q) => n + q, 0) + i.slabs.length;
+// Retire de l'état les cartes et slabs demandés (erreur s'il en manque) ; renvoie ce qui a été retiré (slabs complets)
+function takeItems(s: any, items: { cards: Record<string, number>; slabs: string[] }, c: Ctx) {
+  const cards: Record<string, number> = {}, slabs: any[] = [];
+  for (const [id, q] of Object.entries(items.cards)) {
+    if (!c.byId.has(id)) fail("bad_card", "Carte inconnue.");
+    if ((s.collection[id] || 0) < q) fail("missing", `Il te manque des exemplaires de « ${c.byId.get(id)!.name} ».`);
+  }
+  for (const uid of items.slabs) {
+    const g = s.gradedCards.find((x: any) => x.uid === uid);
+    if (!g) fail("missing", "Une carte gradée de l'échange n'est plus disponible.");
+  }
+  for (const [id, q] of Object.entries(items.cards)) { s.collection[id] -= q; if (s.collection[id] <= 0) delete s.collection[id]; cards[id] = q; }
+  for (const uid of items.slabs) { const g = s.gradedCards.find((x: any) => x.uid === uid); slabs.push(g); }
+  s.gradedCards = s.gradedCards.filter((g: any) => !slabs.includes(g));
+  return { cards, slabs };
+}
+function giveItems(s: any, it: { cards?: Record<string, number>; slabs?: any[] }) {
+  for (const [id, q] of Object.entries(it.cards || {})) s.collection[id] = (s.collection[id] || 0) + Number(q);
+  const used = new Set(s.gradedCards.map((g: any) => g.uid));
+  for (const slab of it.slabs || []) {
+    const g = structuredClone(slab);
+    if (used.has(g.uid)) g.uid = newUid(s);
+    used.add(g.uid); s.gradedCards.unshift(g);
+  }
+}
+// Ce qu'on demande à l'autre joueur : vérifié maintenant (et re-vérifié à l'acceptation)
+function describeWanted(theirs: any, want: { cards: Record<string, number>; slabs: string[] }, c: Ctx) {
+  const slabs: any[] = [];
+  for (const [id, q] of Object.entries(want.cards)) {
+    if (!c.byId.has(id)) fail("bad_card", "Carte inconnue.");
+    if (!theirs || (theirs.collection[id] || 0) < q) fail("missing", `Ce joueur n'a pas assez d'exemplaires de « ${c.byId.get(id)!.name} ».`);
+  }
+  for (const uid of want.slabs) {
+    const g = theirs?.gradedCards.find((x: any) => x.uid === uid);
+    if (!g) fail("missing", "Une carte gradée demandée n'est plus disponible chez ce joueur.");
+    slabs.push({ uid: g.uid, cardId: g.cardId, grade: g.grade, isBlackLabel: !!g.isBlackLabel });
+  }
+  return { cards: want.cards, slabs };
+}
+async function getTrade(id: string) {
+  const { data } = await db.from("trades").select("*").eq("id", id).maybeSingle();
+  return data as any;
+}
+async function getListing(id: string) {
+  const { data } = await db.from("market_listings").select("*").eq("id", id).maybeSingle();
+  return data as any;
+}
+const listingItems = (l: any) => l.kind === "slab" ? { slabs: [l.item.slab] } : { cards: { [l.item.cardId]: 1 } };
+const listingView = (l: any) => ({ id: l.id, seller: l.seller_name, kind: l.kind, cardId: l.card_id, price: l.price, slab: l.kind === "slab" ? { grade: l.item.slab.grade, isBlackLabel: !!l.item.slab.isBlackLabel, subgrades: l.item.slab.subgrades } : undefined, created_at: l.created_at });
+
+// Livraisons reçues (ventes, échanges acceptés…) : appliquées à ta sauvegarde puis supprimées dans la même transaction
+async function pendingDeliveries(userId: string) {
+  const { data } = await db.from("deliveries").select("id, payload, created_at").eq("user_id", userId);
+  return ((data ?? []) as any[]).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)).slice(0, 50);
+}
+function applyDelivery(s: any, p: any) {
+  if (p.coins) s.coins += Number(p.coins);
+  if (p.gems) s.gems += Number(p.gems);
+  giveItems(s, { cards: p.cards, slabs: p.slabs });
+  for (const [k, v] of Object.entries(p.stats || {})) s.stats[k] = (s.stats[k] || 0) + Number(v);
+  if (p.deals) track(s, "deals", Number(p.deals));
+}
+// Profil public : cosmétiques équipés + vitrine (mis à jour seulement quand ça change)
+function profileExtras(s: any) {
+  const eq = s.cosmetics.equipped, strip = (k: string | null) => (k ? k.split(":")[1] : null);
+  const slabs = s.gradedCards.slice().sort((a: any, b: any) => b.grade - a.grade || slabQuality(b) - slabQuality(a)).slice(0, 8)
+    .map((g: any) => ({ cardId: g.cardId, grade: g.grade, bl: !!g.isBlackLabel }));
+  return { title: eq.title ? titleLabel(s, eq.title) || null : null, banner: strip(eq.banner), frame: strip(eq.frame), cardback: strip(eq.cardback), showcase: slabs };
+}
 
 const handlers: Record<string, (s: any, c: Ctx) => Promise<Out> | Out> = {
-  sync: () => ({}),
+  sync: async (_s, c) => {
+    const { data } = await db.from("trades").select("id").eq("to_user", c.user.id).eq("status", "pending");
+    return { result: { pendingTrades: data?.length ?? 0 } };
+  },
 
   buy_pack: (s) => {
     if (s.coins < PACK_COST) fail("no_coins", "Pas assez de pièces !");
@@ -210,7 +484,7 @@ const handlers: Record<string, (s: any, c: Ctx) => Promise<Out> | Out> = {
     if (s.lastDaily === parisDay()) fail("daily_taken", "Bonus déjà récupéré aujourd'hui, reviens demain !");
     const streak = s.lastDaily === parisDay(-1) ? (s.dailyStreak || 0) + 1 : 1;
     const gain = DAILY_BASE + DAILY_STREAK_STEP * Math.min(streak - 1, DAILY_STREAK_MAX);
-    s.coins += gain; s.gems += DAILY_GEMS; s.lastDaily = parisDay(); s.dailyStreak = streak;
+    s.coins += gain; s.gems += DAILY_GEMS; s.lastDaily = parisDay(); s.dailyStreak = streak; track(s, "daily");
     return { result: { gain, gems: DAILY_GEMS, streak } };
   },
 
@@ -258,6 +532,7 @@ const handlers: Record<string, (s: any, c: Ctx) => Promise<Out> | Out> = {
       s.collection[card.id] = (s.collection[card.id] || 0) + 1;
     }
     s.coins += discovery; s.gems += discoveryGems;
+    s.stats.packs += count; track(s, "packs", count); s.stats.discoveries += bonuses.length; track(s, "discoveries", bonuses.length);
     return { result: { cards: pulled.map((x) => x.id), discovery, discoveryGems, bonuses, count, bought } };
   },
 
@@ -284,8 +559,10 @@ const handlers: Record<string, (s: any, c: Ctx) => Promise<Out> | Out> = {
       },
     };
     s.gradedCards.unshift(slab);
+    s.stats.grades += 1; track(s, "grades");
     const allGrades = new Set([...alreadyHad, grade]).size === GRADES.length;
-    return { result: { slab, isNew: !alreadyHad.has(grade), allGrades, hasNormal: (s.collection[cardId] || 0) > 0 } };
+    return { result: { slab, isNew: !alreadyHad.has(grade), allGrades, hasNormal: (s.collection[cardId] || 0) > 0 },
+      ops: [{ t: "monthly_inc", month: monthKey(), n: 1 }] };
   },
 
   // kind: "normal" (doublons d'une carte, ou "count" exemplaires) | "all_normal" | "slabs" (cardId?, grade?) | "card_all" (cardId)
@@ -331,7 +608,7 @@ const handlers: Record<string, (s: any, c: Ctx) => Promise<Out> | Out> = {
       removeSlabs(s, dups);
       if (!count) fail("no_dup", "Aucun doublon à recycler !");
     } else fail("bad_request", "Type de recyclage inconnu.");
-    s.coins += gain;
+    s.coins += gain; s.stats.recycled += count; track(s, "recycled", count);
     return { result: { gain, count } };
   },
 
@@ -360,6 +637,7 @@ const handlers: Record<string, (s: any, c: Ctx) => Promise<Out> | Out> = {
     const ok = String(c.body.cardId) === p.cardId;
     let gems = 0;
     if (ok) {
+      s.stats.wins += 1; track(s, "wins");
       s.coins += p.reward;
       if (rnd() < GEM_DROP_CHANCE) { gems = 1 + rint(3); s.gems += gems; }
     }
@@ -376,6 +654,229 @@ const handlers: Record<string, (s: any, c: Ctx) => Promise<Out> | Out> = {
     const gain = index === win ? Math.round(bet * BET_MULT) : 0;
     s.coins += gain;
     return { result: { win, picked: index, bet, gain } };
+  },
+
+
+  /* ----- Succès, quêtes ----- */
+  achievements_get: (s, c) => ({ result: { achievements: achievementsView(s, c) } }),
+  claim_achievement: (s, c) => {
+    const a = ACHIEVEMENTS.find((x) => x.id === String(c.body.id));
+    if (!a) fail("bad_request", "Succès inconnu.");
+    if (s.achieved[a!.id]) fail("already", "Récompense déjà récupérée.");
+    const [cur, max] = a!.prog(s, c);
+    if (cur < max) fail("not_ready", "Succès pas encore accompli.");
+    s.achieved[a!.id] = true;
+    giveReward(s, a!.reward);
+    return { result: { reward: a!.reward, title: a!.reward.title ? titleLabel(s, a!.reward.title) : null, achievements: achievementsView(s, c) } };
+  },
+  quests_get: (s) => ({ result: { quests: questsView(s) } }),
+  claim_quest: (s, c) => {
+    const id = String(c.body.id);
+    const view = questsView(s);
+    const all = [...view.daily.map((q) => ({ ...q, key: q.id + "@" + s.quests.day })), ...view.weekly.map((q) => ({ ...q, key: q.id + "@" + s.quests.week }))];
+    const q = all.find((x) => x.id === id);
+    if (!q) fail("bad_request", "Quête inconnue.");
+    if (s.quests.claimed[q!.key]) fail("already", "Récompense déjà récupérée.");
+    if (q!.progress < q!.target) fail("not_ready", "Quête pas encore terminée.");
+    s.quests.claimed[q!.key] = true;
+    giveReward(s, { coins: q!.coins, gems: q!.gems });
+    return { result: { reward: { coins: q!.coins || 0, gems: q!.gems || 0 }, quests: questsView(s) } };
+  },
+
+  /* ----- Cosmétiques ----- */
+  buy_cosmetic: (s, c) => {
+    const id = String(c.body.id), item = COSMETICS[id];
+    if (!item || !item.price) fail("bad_request", "Objet indisponible à l'achat.");
+    if (s.cosmetics.owned[id]) fail("already", "Tu possèdes déjà cet objet.");
+    if (s.gems < item!.price!) fail("no_gems", `Il faut 💎 ${item!.price} pour cet objet.`);
+    s.gems -= item!.price!; s.cosmetics.owned[id] = true;
+    return { result: { id } };
+  },
+  equip: (s, c) => {
+    const slot = String(c.body.slot), id = c.body.id ? String(c.body.id) : null;
+    if (!["frame", "cardback", "banner", "title"].includes(slot)) fail("bad_request", "Emplacement inconnu.");
+    if (id) {
+      const isDyn = slot === "title" && !!s.cosmetics.labels[id];
+      if (!(COSMETICS[id]?.slot === slot || isDyn) || !s.cosmetics.owned[id]) fail("not_owned", "Tu ne possèdes pas cet objet.");
+    }
+    s.cosmetics.equipped[slot] = id;
+    return { result: { slot, id } };
+  },
+
+  /* ----- Profil ----- */
+  set_profile: async (s, c) => {
+    const patch: Record<string, unknown> = {};
+    if (c.body.username !== undefined) {
+      const name = String(c.body.username).trim();
+      if (!NAME_RE.test(name)) fail("bad_name", "Pseudo invalide : 3 à 24 caractères (lettres, chiffres, . _ -).");
+      const cur = await myProfile(c.user.id);
+      if (cur && cur.username !== name) {
+        if (cur.name_changed_at && Date.now() - Date.parse(cur.name_changed_at) < NAME_COOLDOWN_MS) {
+          const days = Math.ceil((NAME_COOLDOWN_MS - (Date.now() - Date.parse(cur.name_changed_at))) / 86400000);
+          fail("name_cooldown", `Tu pourras changer de pseudo dans ${days} jour${days > 1 ? "s" : ""}.`);
+        }
+        patch.username = name; patch.name_locked = true; patch.name_changed_at = new Date().toISOString();
+      }
+    }
+    if (c.body.bio !== undefined) patch.bio = String(c.body.bio).slice(0, 200);
+    if (c.body.is_public !== undefined) patch.is_public = !!c.body.is_public;
+    if (Object.keys(patch).length) {
+      const { error } = await db.from("profiles").update(patch).eq("user_id", c.user.id);
+      if (error) {
+        if (error.code === "23505") fail("name_taken", "Ce pseudo est déjà pris.");
+        throw new Error("profil : " + error.message);
+      }
+    }
+    return { result: { profile: await publicProfile(await myProfile(c.user.id), true) } };
+  },
+  profile_get: async (s, c) => {
+    const name = String(c.body.username || "").trim();
+    const row = name ? await findProfile(name) : await myProfile(c.user.id);
+    if (!row || (!row.is_public && row.user_id !== c.user.id)) fail("not_found", "Joueur introuvable.");
+    return { result: { profile: await publicProfile(row, true, true) } };
+  },
+
+  /* ----- Classement mensuel (cartes gradées dans le mois) ----- */
+  monthly_board: async (s, c) => {
+    const month = monthKey();
+    const rows = await monthRows(month);
+    const names = await profileNames(rows.map((r) => r.user_id));
+    const top = rows.slice(0, 20).map((r, i) => ({ rank: i + 1, ...names.get(r.user_id), graded: r.graded })).filter((r) => r.username);
+    const prev = monthKey(1), prevRows = await monthRows(prev);
+    return { result: { month, top, claim: claimInfo(s, prev, prevRows, c.user.id) } };
+  },
+  claim_monthly: async (s, c) => {
+    const prev = monthKey(1);
+    if (s.monthlyClaimed[prev]) fail("already", "Récompense du mois déjà récupérée.");
+    const rows = await monthRows(prev);
+    const info = claimInfo(s, prev, rows, c.user.id);
+    if (!info) fail("no_reward", "Pas de récompense pour le mois dernier.");
+    s.monthlyClaimed[prev] = true;
+    giveReward(s, { coins: info!.coins, gems: info!.gems });
+    if (info!.champ) { const key = "title:champ-" + prev; s.cosmetics.owned[key] = true; s.cosmetics.labels[key] = "Maître gradeur " + prev; }
+    return { result: { month: prev, rank: info!.rank, coins: info!.coins, gems: info!.gems, champ: !!info!.champ } };
+  },
+
+  /* ----- Échanges entre joueurs ----- */
+  trade_propose: async (s, c) => {
+    const target = await findProfile(String(c.body.to || "").trim());
+    if (!target) fail("not_found", "Joueur introuvable.");
+    if (target!.user_id === c.user.id) fail("bad_request", "Tu ne peux pas t'échanger des cartes avec toi-même.");
+    const mine = await myProfile(c.user.id);
+    const { data: pending } = await db.from("trades").select("id").eq("from_user", c.user.id).eq("status", "pending");
+    if ((pending?.length ?? 0) >= TRADE_MAX_PENDING) fail("too_many", `Tu as déjà ${TRADE_MAX_PENDING} propositions en attente.`);
+    const offerIn = normItems(c.body.offer), wantIn = normItems(c.body.want);
+    if (!itemCount(offerIn) && !itemCount(wantIn)) fail("bad_request", "Choisis au moins une carte.");
+    if (itemCount(offerIn) > TRADE_MAX_ITEMS || itemCount(wantIn) > TRADE_MAX_ITEMS) fail("bad_request", "Trop de cartes dans cet échange.");
+    const offer = takeItems(s, offerIn, c);                       // mises sous séquestre
+    const tSave = await loadSave(target!.user_id);
+    const want = describeWanted(tSave ? normalize(structuredClone(tSave.data)) : null, wantIn, c);
+    return { result: { sent: true }, ops: [{ t: "trade_new", from: c.user.id, to: target!.user_id, from_name: mine?.username ?? "Joueur", to_name: target!.username, offer, want }] };
+  },
+  trades_list: async (s, c) => {
+    const { data: out } = await db.from("trades").select("*").eq("from_user", c.user.id);
+    const { data: inc } = await db.from("trades").select("*").eq("to_user", c.user.id);
+    const ops: Record<string, unknown>[] = [];
+    const now = Date.now();
+    for (const t of out ?? []) {                                  // expiration paresseuse de mes propositions
+      if (t.status === "pending" && now - Date.parse(t.created_at) > TRADE_EXPIRY_MS) {
+        giveItems(s, t.offer); ops.push({ t: "trade_set", id: t.id, from: "pending", to: "expired" }); t.status = "expired";
+      }
+    }
+    const view = (t: any) => ({ id: t.id, from: t.from_name, to: t.to_name, offer: t.offer, want: t.want, status: t.status, created_at: t.created_at });
+    const byDate = (a: any, b: any) => Date.parse(b.created_at) - Date.parse(a.created_at);
+    const incoming = (inc ?? []).filter((t: any) => t.status === "pending" && now - Date.parse(t.created_at) <= TRADE_EXPIRY_MS).sort(byDate).map(view);
+    const outgoing = (out ?? []).filter((t: any) => t.status === "pending").sort(byDate).map(view);
+    const history = [...(out ?? []), ...(inc ?? [])].filter((t: any) => t.status !== "pending").sort(byDate).slice(0, 20).map(view);
+    return { result: { incoming, outgoing, history }, ops };
+  },
+  trade_cancel: async (s, c) => {
+    const t = await getTrade(String(c.body.id));
+    if (!t || t.from_user !== c.user.id || t.status !== "pending") fail("not_found", "Proposition introuvable.");
+    giveItems(s, t!.offer);
+    return { result: { ok: true }, ops: [{ t: "trade_set", id: t!.id, from: "pending", to: "cancelled" }] };
+  },
+  trade_decline: async (s, c) => {
+    const t = await getTrade(String(c.body.id));
+    if (!t || t.to_user !== c.user.id || t.status !== "pending") fail("not_found", "Proposition introuvable.");
+    return { result: { ok: true }, ops: [
+      { t: "trade_set", id: t!.id, from: "pending", to: "declined" },
+      { t: "deliver", user: t!.from_user, payload: { cards: t!.offer.cards, slabs: t!.offer.slabs, note: `${t!.to_name} a refusé ton échange (tes cartes te sont rendues).` } },
+    ] };
+  },
+  trade_accept: async (s, c) => {
+    const t = await getTrade(String(c.body.id));
+    if (!t || t.to_user !== c.user.id || t.status !== "pending") fail("not_found", "Proposition introuvable ou déjà traitée.");
+    if (Date.now() - Date.parse(t!.created_at) > TRADE_EXPIRY_MS) fail("expired", "Cette proposition a expiré.");
+    const give = takeItems(s, { cards: t!.want.cards || {}, slabs: (t!.want.slabs || []).map((x: any) => x.uid) }, c);   // ce que tu donnes
+    giveItems(s, t!.offer);                                                                                         // ce que tu reçois
+    s.stats.trades += 1; track(s, "deals");
+    return { result: { received: { cards: t!.offer.cards, slabs: t!.offer.slabs } }, ops: [
+      { t: "trade_set", id: t!.id, from: "pending", to: "accepted" },
+      { t: "deliver", user: t!.from_user, payload: { cards: give.cards, slabs: give.slabs, stats: { trades: 1 }, deals: 1, note: `${t!.to_name} a accepté ton échange !` } },
+    ] };
+  },
+
+  /* ----- Marché public ----- */
+  market_browse: async (s, c) => {
+    const { data } = await db.from("market_listings").select("id, seller, seller_name, kind, card_id, item, price, created_at").eq("status", "active");
+    let rows = (data ?? []) as any[];
+    if (c.body.kind === "card" || c.body.kind === "slab") rows = rows.filter((r) => r.kind === c.body.kind);
+    if (c.body.cardId) rows = rows.filter((r) => r.card_id === String(c.body.cardId));
+    rows.sort((a, b) => a.price - b.price || Date.parse(a.created_at) - Date.parse(b.created_at));
+    const mine = rows.filter((r) => r.seller === c.user.id).map(listingView);
+    const others = rows.filter((r) => r.seller !== c.user.id).slice(0, 120).map(listingView);
+    const { data: myAll } = await db.from("market_listings").select("id, seller, seller_name, kind, card_id, item, price, created_at").eq("seller", c.user.id).eq("status", "active");
+    return { result: { listings: others, mine: (myAll ?? []).map(listingView), taxPct: MARKET_TAX * 100, mineCount: mine.length } };
+  },
+  market_list: async (s, c) => {
+    const { data: active } = await db.from("market_listings").select("id").eq("seller", c.user.id).eq("status", "active");
+    const have = active?.length ?? 0;
+    const me = await myProfile(c.user.id);
+    const ops: Record<string, unknown>[] = [];
+    const kind = String(c.body.kind);
+    if (kind === "card") {
+      const id = String(c.body.cardId || ""), card = c.byId.get(id);
+      const qty = Math.min(10, Math.max(1, Math.floor(Number(c.body.qty) || 1)));
+      if (!card || (s.collection[id] || 0) < qty) fail("bad_card", "Tu n'as pas assez d'exemplaires.");
+      if (have + qty > MARKET_MAX_LISTINGS) fail("too_many", `Maximum ${MARKET_MAX_LISTINGS} annonces en même temps.`);
+      const price = card!.handmade ? MARKET_HANDMADE_PRICE : MARKET_PRICE[card!.rarity];
+      s.collection[id] -= qty; if (s.collection[id] <= 0) delete s.collection[id];
+      for (let i = 0; i < qty; i++) ops.push({ t: "listing_new", seller_name: me?.username ?? "Joueur", kind: "card", card_id: id, item: { cardId: id }, price });
+      return { result: { listed: qty, price }, ops };
+    }
+    if (kind === "slab") {
+      const slab = s.gradedCards.find((g: any) => g.uid === String(c.body.uid));
+      const price = Math.floor(Number(c.body.price));
+      if (!slab) fail("bad_card", "Carte gradée introuvable.");
+      if (!(price >= SLAB_MIN_PRICE && price <= SLAB_MAX_PRICE)) fail("bad_price", `Le prix doit être entre ${SLAB_MIN_PRICE} et ${SLAB_MAX_PRICE} pièces.`);
+      if (have + 1 > MARKET_MAX_LISTINGS) fail("too_many", `Maximum ${MARKET_MAX_LISTINGS} annonces en même temps.`);
+      s.gradedCards = s.gradedCards.filter((g: any) => g !== slab);
+      ops.push({ t: "listing_new", seller_name: me?.username ?? "Joueur", kind: "slab", card_id: slab.cardId, item: { slab }, price });
+      return { result: { listed: 1, price }, ops };
+    }
+    fail("bad_request", "Type d'annonce inconnu.");
+    return {};
+  },
+  market_cancel: async (s, c) => {
+    const l = await getListing(String(c.body.id));
+    if (!l || l.seller !== c.user.id || l.status !== "active") fail("not_found", "Annonce introuvable.");
+    giveItems(s, listingItems(l!));
+    return { result: { ok: true }, ops: [{ t: "listing_set", id: l!.id, from: "active", to: "cancelled" }] };
+  },
+  market_buy: async (s, c) => {
+    const l = await getListing(String(c.body.id));
+    if (!l || l.status !== "active") fail("not_found", "Cette annonce n'est plus disponible.");
+    if (l!.seller === c.user.id) fail("bad_request", "C'est ta propre annonce.");
+    if (s.coins < l!.price) fail("no_coins", `Il te faut 🪙 ${l!.price}.`);
+    s.coins -= l!.price; giveItems(s, listingItems(l!));
+    s.stats.purchases += 1; track(s, "deals");
+    const proceeds = Math.floor(l!.price * (1 - MARKET_TAX));
+    const me = await myProfile(c.user.id);
+    return { result: { price: l!.price, kind: l!.kind, cardId: l!.card_id }, ops: [
+      { t: "listing_set", id: l!.id, from: "active", to: "sold", buyer: c.user.id },
+      { t: "deliver", user: l!.seller, payload: { coins: proceeds, stats: { sales: 1 }, deals: 1, note: `${me?.username ?? "Un joueur"} t'a acheté « ${c.byId.get(l!.card_id)?.name ?? "une carte"} » : +🪙 ${proceeds} (taxe ${MARKET_TAX * 100} % déduite).` } },
+    ] };
   },
 
   /* ----- Bonus Discord ----- */
@@ -449,6 +950,11 @@ Deno.serve(async (req) => {
         if (!row) continue;
       }
       s = normalize(structuredClone(row.data));
+      // Livraisons en attente (ventes, échanges acceptés…) : appliquées avant l'action
+      const deliveries = await pendingDeliveries(user.id);
+      const received: string[] = [];
+      for (const d of deliveries) { applyDelivery(s, d.payload); if (d.payload?.note) received.push(String(d.payload.note)); }
+      const claim = deliveries.map((d) => d.id);
       let out: Out;
       try {
         out = await handler(s, ctx);
@@ -457,12 +963,17 @@ Deno.serve(async (req) => {
         throw e;
       }
       const completeGems = awardComplete(s, byId);
-      const { data: updated, error } = await db.from("saves")
-        .update({ data: s, version: row.version + 1, updated_at: new Date().toISOString() })
-        .eq("user_id", user.id).eq("version", row.version).select("version");
+      const extras = profileExtras(s), extrasKey = JSON.stringify(extras);
+      const extrasChanged = s._extras !== extrasKey;
+      s._extras = extrasKey;
+      const { data: res, error } = await db.rpc("commit_save", { p_user: user.id, p_version: row.version, p_data: s, p_claim: claim, p_ops: out.ops ?? [] });
       if (error) throw new Error("écriture sauvegarde : " + error.message);
-      if (!updated?.length) continue;     // quelqu'un a modifié la sauvegarde entre-temps : on réessaie
-      return json({ ok: true, state: publicState(s), now: Date.now(), day: parisDay(), result: out.result ?? {}, completeGems, created, imported });
+      if (res !== "ok") {
+        if (String(res).includes("conflict")) continue;      // sauvegarde modifiée entre-temps, ou état d'échange/annonce changé : on relit et on réessaie
+        throw new Error("commit_save : " + res);
+      }
+      if (extrasChanged) await db.from("profiles").update(extras).eq("user_id", user.id);
+      return json({ ok: true, state: publicState(s), now: Date.now(), day: parisDay(), result: out.result ?? {}, completeGems, created, imported, received });
     }
     return json({ ok: false, error: "busy", message: "Serveur occupé, réessaie dans un instant." });
   } catch (e) {

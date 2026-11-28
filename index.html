@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=41">
+  <link rel="stylesheet" href="style.css?v=42">
 </head>
 <body>
 
@@ -25,7 +25,10 @@
       <button class="nav-btn" data-tab="grading">GRADATION</button>
       <button class="nav-btn" data-tab="games">JEUX</button>
       <button class="nav-btn" data-tab="market">RECYCLAGE</button>
+      <button class="nav-btn" data-tab="quests">QUÊTES <span id="nav-quests" class="badge hidden">!</span></button>
+      <button class="nav-btn" data-tab="trade">ÉCHANGES <span id="nav-trades" class="badge hidden">0</span></button>
       <button class="nav-btn" data-tab="leaderboard">CLASSEMENT</button>
+      <button class="nav-btn" data-tab="profile">PROFIL</button>
     </nav>
 
     <div class="currencies">
@@ -161,6 +164,11 @@
       <div id="recycle-grid" class="cards-grid"></div>
     </section>
 
+    <!-- ONGLETS SOCIAUX (social.js) -->
+    <section id="tab-quests" class="tab-section"></section>
+    <section id="tab-trade" class="tab-section"></section>
+    <section id="tab-profile" class="tab-section"></section>
+
     <!-- ONGLET 5 : CLASSEMENT -->
     <section id="tab-leaderboard" class="tab-section">
       <h1 class="section-title">CLASSEMENT</h1>
@@ -177,6 +185,7 @@
         </ul>
       </details>
 
+      <div id="monthly-box"></div>
       <div class="leaderboard-actions">
         <button id="btn-refresh-leaderboard" class="btn-secondary">ACTUALISER</button>
       </div>
@@ -208,8 +217,9 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="cards.js?v=41"></script>
-  <script src="app.js?v=41"></script>
-  <script src="games.js?v=41"></script>
+  <script src="cards.js?v=42"></script>
+  <script src="app.js?v=42"></script>
+  <script src="games.js?v=42"></script>
+  <script src="social.js?v=42"></script>
 </body>
 </html>

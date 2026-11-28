@@ -34,6 +34,7 @@ function applyServer(r) {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (_) {}
   updateUI();
   if (r.completeGems > 0) setTimeout(() => showToast(`💎 Carte complète : +💎 ${r.completeGems}`), 400);
+  if (typeof socialOnServer === "function") socialOnServer(r);
 }
 let apiChain = Promise.resolve();       // les appels partent un par un (pas de double clic qui double un gain)
 function api(action, params = {}, opts = {}) {
@@ -169,8 +170,10 @@ document.querySelectorAll(".nav-btn").forEach(btn => {
     document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
     updateUI();
     if (btn.dataset.tab === "leaderboard") loadLeaderboard();
+    if (typeof socialTabShown === "function") socialTabShown(btn.dataset.tab);
   });
 });
+function goTab(tab) { const b = document.querySelector(`.nav-btn[data-tab="${tab}"]`); if (b) b.click(); }
 
 /* --- TIMER BOOSTER GRATUIT --- */
 let timerCalledAt = 0;
@@ -1272,6 +1275,7 @@ async function syncFromCloud() {
     return;
   }
   syncedFor = userId;
+  if (typeof socialAfterSync === "function") socialAfterSync(r);
   showToast(r.created
     ? (r.imported ? "☁️ Compte créé : ta progression a été importée !" : "☁️ Compte créé, bienvenue !")
     : "☁️ Sauvegarde en ligne chargée !");
@@ -1335,7 +1339,7 @@ async function loadLeaderboard() {
           ${data.map((p, i) => `
             <tr class="${p.username === myName ? "me" : ""}">
               <td class="rank-cell">${medals[i] || i + 1}</td>
-              <td>${escapeHTML(p.username)}</td>
+              <td><a class="lb-name" href="#u=${encodeURIComponent(p.username)}">${p.avatar_url ? `<img class="lb-av ${p.frame ? "frame-" + p.frame : ""}" src="${escapeHTML(p.avatar_url)}" alt="" loading="lazy">` : ""}${escapeHTML(p.username)}</a>${p.title ? `<small class="lb-title">${escapeHTML(p.title)}</small>` : ""}</td>
               <td>${p.level}</td>
               <td>${p.score}</td>
               <td>${p.unique_cards}/${total}</td>
