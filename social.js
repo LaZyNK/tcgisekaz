@@ -520,7 +520,7 @@ async function sellCard(id) {
 async function sellSlab(uid) {
   const price = Number(document.getElementById("price-" + uid).value);
   const r = await api("market_list", { kind: "slab", uid, price });
-  if (r.ok) { showToast(`🏷️ Mise en vente à 🪙 ${r.result.price}`); openSellModal(); }
+  if (r.ok) { showToast(`🏷️ Mise en vente à 🪙 ${r.result.price}`); openSellModal(); SOC.dirtyMarket = true; }
 }
 document.addEventListener("click", e => { if (e.target.closest("[data-close]") && tradeModal && SOC.dirtyMarket) { SOC.dirtyMarket = false; if (tradeSub) renderTrade(); } });
 
