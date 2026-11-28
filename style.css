@@ -197,6 +197,9 @@ body::before {
    MISE EN PAGE & TITRES
    ===================================================================== */
 .container { position: relative; z-index: 1; max-width: 1200px; margin: 0 auto; padding: 3.2rem 1.5rem 4rem; }
+.site-footer { position: relative; z-index: 1; padding: 0 1.5rem 2rem; text-align: center; font-size: 0.9rem; }
+.site-footer a { color: var(--text-muted); text-decoration: none; border-bottom: 1px solid var(--border-subtle); transition: color 0.15s, border-color 0.15s; }
+.site-footer a:hover { color: var(--gold-hi); border-color: var(--gold-line); }
 .tab-section { display: none; animation: fadeIn 0.25s ease; }
 .tab-section.active { display: block; }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
