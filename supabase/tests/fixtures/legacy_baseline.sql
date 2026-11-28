@@ -16,6 +16,13 @@ create table if not exists auth.users (
   raw_user_meta_data jsonb not null default '{}'::jsonb
 );
 
+-- Supabase Storage, reduced to what the migrations touch
+create schema if not exists storage;
+create table storage.buckets (
+  id text primary key, name text not null, public boolean not null default false,
+  file_size_limit bigint, allowed_mime_types text[]
+);
+
 create table public.cards_ref (
   id text primary key, name text not null, rarity text not null, edition text not null,
   series text, handmade boolean default false

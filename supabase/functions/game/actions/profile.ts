@@ -1,6 +1,7 @@
 import { BIO_MAX_LENGTH, MONTHLY_BOARD_SIZE, USERNAME_COOLDOWN_MS, USERNAME_PATTERN } from "../config/social.ts";
 import type { ActionHandler } from "../core/context.ts";
 import { fail } from "../core/errors.ts";
+import { bannerCardId } from "../domain/banners.ts";
 import { championTitleId, championTitleLabel, rewardForRank } from "../domain/monthly.ts";
 import { grantCosmetic, registerChampionTitle } from "../repositories/cosmetics.ts";
 import { markRewardClaimed, rankOf, topOfMonth } from "../repositories/monthly.ts";
@@ -40,11 +41,16 @@ export const setProfile: ActionHandler = async ({ db, player, body }) => {
 };
 
 /** A player's public profile (yours when no username is given), with what a trade proposal needs. */
-export const profileGet: ActionHandler = async ({ db, player, body }) => {
+export const profileGet: ActionHandler = async ({ db, player, body, reveal }) => {
   const username = text(body.username).trim();
   const profile = username ? await findProfileByUsername(db, username) : await findProfileById(db, player.id);
   if (!profile || (!profile.isPublic && profile.id !== player.id)) fail("not_found", "Joueur introuvable.");
-  return { profile: await profileWithInventory(db, profile) };
+  const view = await profileWithInventory(db, profile);
+  reveal([
+    ...view.showcase.map((s) => s.cardId), ...Object.keys(view.collection), ...view.slabs.map((s) => s.cardId),
+    ...[bannerCardId(view.banner)].filter((id): id is string => id !== null),
+  ]);
+  return { profile: view };
 };
 
 export const monthlyBoard: ActionHandler = async ({ db, player }) => {

@@ -9,28 +9,13 @@ const DISCORD_BONUS = 300;
 const DISCORD_GEMS = 50;        // diamants offerts avec la connexion Discord
 const SERVER_GEMS = 100;        // diamants offerts pour avoir rejoint le serveur
 const COMPLETE_GEMS = 25;       // diamants par carte complète (12 versions), une fois par carte
-const GEM_DROP_CHANCE = 0.25;   // chance de gagner 1 à 3 diamants sur une bonne réponse aux mini-jeux      // cadeau unique à la première connexion Discord
 const BET_OPTIONS = [10, 25, 50, 100, 250];
 const BET_MULT = 2.7;           // gain si on trouve la bonne carte (1 chance sur 3 => 90 % de retour)
-const PIXEL_CELLS = [6, 8, 10, 12, 16];
-const PIXEL_REWARD = { 6: 30, 8: 25, 10: 22, 12: 20, 16: 15 };
-const ZOOM_FRACS = [0.18, 0.22, 0.28, 0.34];
-const ZOOM_REWARD = { 0.18: 30, 0.22: 25, 0.28: 20, 0.34: 15 };
 
 let gameTab = "pixel";
 let gRound = null;              // manche en cours (Pixel / Zoom)
 let gBet = 50;
 let gBetState = null;           // { bet, mults, picked, done }
-
-const gRand = arr => arr[Math.floor(Math.random() * arr.length)];
-function gShuffle(arr) {
-  const a = arr.slice();
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
 
 /* ---------- Bonus de première connexion Discord ---------- */
 async function grantDiscordBonus() {
@@ -54,110 +39,48 @@ const playsLeft = mode => Math.max(0, GAME_DAILY_PLAYS - gamesState()[mode]);
 function loadImg(src) {
   return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
 }
-function drawPixelated(canvas, img, cells) {
-  const W = canvas.width;
-  // réduction progressive (moyenne correcte des couleurs), puis agrandissement sans lissage
-  let cur = document.createElement("canvas");
-  cur.width = cur.height = img.naturalWidth || 512;
-  cur.getContext("2d").drawImage(img, 0, 0, cur.width, cur.height);
-  while (cur.width / 2 > cells) {
-    const next = document.createElement("canvas");
-    next.width = next.height = Math.max(cells, Math.floor(cur.width / 2));
-    next.getContext("2d").drawImage(cur, 0, 0, next.width, next.height);
-    cur = next;
-  }
-  const small = document.createElement("canvas");
-  small.width = small.height = cells;
-  small.getContext("2d").drawImage(cur, 0, 0, cells, cells);
+// L'image d'une manche est un cadrage prêt à l'emploi fourni par le serveur (Pixel : quelques blocs de couleur,
+// agrandis sans lissage ; Zoom : un détail de l'illustration). La carte entière n'est dessinée qu'une fois la manche
+// finie, et seulement si le joueur y a droit : jouer ne révèle pas les cartes qu'il n'a pas découvertes.
+function drawImage(canvas, img, smooth) {
   const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(small, 0, 0, cells, cells, 0, 0, W, W);
-}
-function drawZoom(canvas, img, p) {
-  const s = (img.naturalWidth || 512) * p.frac;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(img, p.x * ((img.naturalWidth || 512) - s), p.y * ((img.naturalHeight || 512) - s), s, s, 0, 0, canvas.width, canvas.height);
-}
-function drawFull(canvas, img) {
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = smooth;
+  ctx.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight, 0, 0, canvas.width, canvas.height);
 }
 async function paintRound() {
   const canvas = document.getElementById("game-canvas");
   if (!canvas || !gRound) return;
-  const img = await loadImg(gRound.card.image).catch(() => null);
+  const card = gRound.answered && CARD_BY_ID[gRound.correctId];
+  const full = card && cardImage(card);
+  const img = await loadImg(full || gRound.crop).catch(() => null);
   if (!img || !document.getElementById("game-canvas")) return;
-  if (gRound.answered) drawFull(canvas, img);
-  else if (gRound.mode === "pixel") drawPixelated(canvas, img, gRound.params.cells);
-  else drawZoom(canvas, img, gRound.params);
+  drawImage(canvas, img, !!full || gRound.mode === "zoom");
 }
 
 /* ---------- Manche Pixel / Zoom ---------- */
 let gBusy = false;
 async function startRound(mode) {
   if (gBusy || blocked()) return;
-  if (serverMode()) {
-    if (playsLeft(mode) <= 0) return showToast("⏳ Plus de parties aujourd'hui pour ce jeu, reviens demain !");
-    gBusy = true;
-    const r = await api("game_start", { mode });
-    gBusy = false;
-    if (!r.ok) return renderGames();
-    const q = r.result;
-    gRound = { mode, card: CARD_BY_ID[q.target], options: q.options, params: q.params, reward: q.reward, answered: false, picked: null, roundId: q.roundId };
-    return renderGames();
-  }
+  if (!serverMode()) return showToast("🔒 Connecte-toi avec Discord pour jouer à ce jeu.");
   if (playsLeft(mode) <= 0) return showToast("⏳ Plus de parties aujourd'hui pour ce jeu, reviens demain !");
-  const pool = CARD_DATABASE.filter(c => c.image);
-  if (pool.length < 4) return showToast("❌ Pas assez de cartes illustrées pour jouer.");
-  const card = gRand(pool);
-  const options = gShuffle([card, ...gShuffle(pool.filter(c => c.id !== card.id)).slice(0, 3)]);
-  let params, reward;
-  if (mode === "pixel") {
-    const cells = gRand(PIXEL_CELLS);
-    params = { cells };
-    reward = PIXEL_REWARD[cells];
-  } else {
-    const frac = gRand(ZOOM_FRACS);
-    params = { frac, x: Math.random(), y: Math.random() };
-    reward = ZOOM_REWARD[frac];
-  }
-  gamesState()[mode] += 1;      // la partie est comptée dès le début (anti-rafraîchissement)
-  gRound = { mode, card, options, params, reward, answered: false, picked: null };
-  saveState();
+  gBusy = true;
+  const r = await api("game_start", { mode });
+  gBusy = false;
+  if (!r.ok) return renderGames();
+  const q = r.result;
+  gRound = { mode, crop: q.crop, options: q.options, reward: q.reward, answered: false, picked: null, roundId: q.roundId };
   renderGames();
 }
 async function answerRound(cardId) {
   if (!gRound || gRound.answered || gBusy) return;
-  if (gRound.roundId) {
-    gBusy = true;
-    const r = await api("game_answer", { mode: gRound.mode, roundId: gRound.roundId, cardId });
-    gBusy = false;
-    if (!r.ok) { if (r.error === "no_round") gRound = null; return renderGames(); }
-    const res = r.result;
-    gRound.answered = true; gRound.picked = cardId;
-    gRound.card = CARD_BY_ID[res.correctId] || gRound.card;
-    if (res.ok) showToast(`✅ Bravo ! C'était bien ${res.name} : +🪙 ${res.reward}${res.gems ? ` +💎 ${res.gems}` : ""}`);
-    else showToast(`❌ Raté ! C'était ${res.name}.`);
-    return renderGames();
-  }
-  gRound.answered = true;
-  gRound.picked = cardId;
-  const ok = cardId === gRound.card.id;
-  if (ok) {
-    state.coins += gRound.reward;
-    let gemText = "";
-    if (Math.random() < GEM_DROP_CHANCE) {
-      const gems = 1 + Math.floor(Math.random() * 3);
-      state.gems += gems;
-      gemText = ` +💎 ${gems}`;
-    }
-    showToast(`✅ Bravo ! C'était bien ${gRound.card.name} : +🪙 ${gRound.reward}${gemText}`);
-  } else {
-    showToast(`❌ Raté ! C'était ${gRound.card.name}.`);
-  }
-  saveState();
+  gBusy = true;
+  const r = await api("game_answer", { mode: gRound.mode, roundId: gRound.roundId, cardId });
+  gBusy = false;
+  if (!r.ok) { if (r.error === "no_round") gRound = null; return renderGames(); }
+  const res = r.result;
+  gRound.answered = true; gRound.picked = cardId; gRound.correctId = res.correctId;
+  if (res.ok) showToast(`✅ Bravo ! C'était bien ${res.name} : +🪙 ${res.reward}${res.gems ? ` +💎 ${res.gems}` : ""}`);
+  else showToast(`❌ Raté ! C'était ${res.name}.`);
   renderGames();
 }
 
@@ -217,7 +140,7 @@ function renderGuessHTML(mode) {
       <div class="game-options">${gRound.options.map(o => {
         let cls = "game-option";
         if (gRound.answered) {
-          if (o.id === gRound.card.id) cls += " correct";
+          if (o.id === gRound.correctId) cls += " correct";
           else if (o.id === gRound.picked) cls += " wrong";
         }
         return `<button class="${cls}" data-answer="${o.id}" ${gRound.answered ? "disabled" : ""}>${o.name}</button>`;

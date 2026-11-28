@@ -28,6 +28,7 @@ function blocked() {                    // connecté mais pas encore synchronis�
 function applyServer(r) {
   if (!r || !r.state) return;
   if (r.now) clockSkew = r.now - Date.now();
+  if (r.images) Object.assign(CARD_IMAGES, r.images);
   const edition = state.edition;
   state = migrateState(r.state);
   if (EDITIONS[edition]) state.edition = edition;   // l'édition affichée reste un choix local
@@ -302,7 +303,8 @@ async function openPack(count = 1, autoBuy = false) {
     discovery = r.result.discovery || 0;
     discoveryGems = r.result.discoveryGems || 0;
     (r.result.bonuses || []).forEach(b => { bonusById[b.id] = b; });
-    pulled.forEach(c => { if (c.image) new Image().src = c.image; });
+    // Précharge les illustrations pour qu'elles soient prêtes au retournement
+    pulled.forEach(c => { if (cardImage(c)) new Image().src = cardImage(c); });
   } else {
     pulled = [];
     for (let n = 0; n < count; n++) {
@@ -319,9 +321,7 @@ async function openPack(count = 1, autoBuy = false) {
       }
     }
   }
-  // Précharge les illustrations pour qu'elles soient prêtes au retournement
   if (!serverMode()) {
-    pulled.forEach(c => { if (c.image) new Image().src = c.image; });
     pulled.forEach(c => {
       if (!state.collection[c.id] && !state.gradedCards.some(g => g.cardId === c.id)) {
         const b = { id: c.id, coins: DISCOVERY_BONUS[c.rarity] || 0, gems: discoveryGemsFor(c) };
@@ -441,7 +441,7 @@ async function openPack(count = 1, autoBuy = false) {
       t.className = "seq-thumb";
       t.dataset.rarity = card.rarity;
       t.title = card.name;
-      if (card.image) t.style.backgroundImage = `url('${card.image}')`;
+      if (cardImage(card)) t.style.backgroundImage = `url('${cardImage(card)}')`;
       else { t.style.background = card.bg; t.textContent = card.emoji; }
       history.appendChild(t);
     };
@@ -737,9 +737,10 @@ document.getElementById("btn-recycle-all").addEventListener("click", async () =>
 /* --- RENDU VISUEL DES CARTES & SLABS --- */
 function renderCardHTML(card, opts = {}) {
   // Carte non possédée : l'illustration reste cachée (point d'interrogation)
-  const showArt = card.image && !opts.locked;
+  const image = cardImage(card);
+  const showArt = image && !opts.locked;
   const artStyle = showArt
-    ? `background-image: url('${card.image}')`
+    ? `background-image: url('${image}')`
     : `background: ${card.bg}`;
   const artContent = showArt ? "" : (opts.locked ? "?" : card.emoji);
 
@@ -1291,6 +1292,7 @@ sb.auth.onAuthStateChange((event, session) => {
   if (event === "SIGNED_OUT") {
     // La progression reste dans le compte en ligne ; on repart d'un mode invité tout neuf
     state = newGuestState(); clockSkew = 0;
+    for (const id in CARD_IMAGES) delete CARD_IMAGES[id];   // sans compte, plus d'illustrations
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (_) {}
     updateUI();
     if (typeof gRound !== "undefined") { gRound = null; gBetState = null; renderGames(); renderBonusCard(); }

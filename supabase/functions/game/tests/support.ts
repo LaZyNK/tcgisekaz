@@ -4,6 +4,10 @@ import { actions } from "../actions/index.ts";
 import type { AuthUser } from "../core/auth.ts";
 import { closeDb, connect } from "../core/db.ts";
 import { runAction } from "../core/pipeline.ts";
+import { allCrops, cropVariant } from "../domain/crops.ts";
+
+// Image URLs are built from the project URL, which Supabase provides to the function
+if (!Deno.env.get("SUPABASE_URL")) Deno.env.set("SUPABASE_URL", "http://localhost:54321");
 
 export const DB_URL = Deno.env.get("SUPABASE_DB_URL");
 export const sql = DB_URL ? connect(DB_URL) : undefined!;
@@ -24,10 +28,20 @@ const CARDS = [
 ] as const;
 export const CARD_IDS = CARDS.map((c) => c[0]);
 
+/** Gives every test card a pre-rendered crop for each Pixel / Zoom variant (the crops themselves are not needed). */
+export async function seedCrops() {
+  const variants = allCrops().map(cropVariant);
+  await sql`
+    insert into card_crops (card_id, variant)
+    select c.id, v.variant from unnest(${CARD_IDS}::text[]) as c(id) cross join unnest(${variants}::text[]) as v(variant)
+    on conflict do nothing`;
+}
+
 if (DB_URL) {
   for (const [id, name, rarity, edition, series, handmade] of CARDS) {
     await sql`insert into cards (id, name, rarity, edition, series, handmade) values (${id}, ${name}, ${rarity}, ${edition}, ${series}, ${handmade}) on conflict do nothing`;
   }
+  await seedCrops();
 }
 
 export interface TestPlayer {

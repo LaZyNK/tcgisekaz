@@ -12,4 +12,8 @@ export const PIXEL_LEVELS: readonly { cells: number; reward: number }[] = [
 export const ZOOM_LEVELS: readonly { fraction: number; reward: number }[] = [
   { fraction: 0.18, reward: 30 }, { fraction: 0.22, reward: 25 }, { fraction: 0.28, reward: 20 }, { fraction: 0.34, reward: 15 },
 ];
+// The crops are rendered ahead of time, one per combination: the zoom window can only sit at these positions
+// (0 = top / left edge, 1 = bottom / right edge), which keeps the number of pictures per card small.
+export const ZOOM_POSITIONS: readonly number[] = [0, 0.5, 1];
+export const ZOOM_CROP_PIXELS = 256;
 export const ROUND_OPTIONS = 4;

@@ -30,10 +30,11 @@ const REWARD_TITLES = {
   "title:r_complete": "Perfectionniste", "title:r_trader": "Négociateur", "title:r_merchant": "Marchand", "title:r_streak": "Fidèle au poste",
 };
 const SLOT_NAMES = { frame: "Cadres", cardback: "Dos de carte", banner: "Bannières", title: "Titres" };
+// Bannière « a101 » = illustration de la carte 101 (le serveur la fournit si elle est visible pour ce joueur)
 const bannerStyle = key => {
-  if (!key) return "";
-  const m = /^a(\d{3})$/.exec(key);
-  return m ? `background-image: linear-gradient(180deg, rgba(0,0,0,.05), rgba(0,0,0,.55)), url('assets/cards/${m[1]}.webp'); background-size: cover; background-position: center 25%;` : "";
+  const m = /^a(\d{3})$/.exec(key || "");
+  const image = m && CARD_BY_ID[m[1]] && cardImage(CARD_BY_ID[m[1]]);
+  return image ? `background-image: linear-gradient(180deg, rgba(0,0,0,.05), rgba(0,0,0,.55)), url('${image}'); background-size: cover; background-position: center 25%;` : "";
 };
 const bannerClass = key => (key && !/^a\d{3}$/.test(key) ? "banner-" + key : "banner-default");
 
@@ -170,11 +171,16 @@ function showcaseHTML(list) {
   if (!list || !list.length) return `<p class="soc-muted">Aucune carte gradée pour l'instant.</p>`;
   return `<div class="pf-showcase">${list.map(s => { const c = cardOf(s.cardId); return c ? miniSlab(c, s.grade, s.bl) : ""; }).join("")}</div>`;
 }
+// Illustration d'une vignette ; sans adresse (carte non découverte), dégradé et emoji de la carte
+function miniArt(c) {
+  const image = cardImage(c);
+  return `<div class="mini-art" style="${image ? `background-image:url('${image}')` : `background:${c.bg}`}">${image ? "" : c.emoji}</div>`;
+}
 function miniSlab(c, grade, bl, extra = "", sub = null) {
-  return `<div class="mini mini-slab zoomable rarity-${c.rarity} ${bl ? "is-bl" : ""}" data-zoom-card="${c.id}" data-zoom-grade="${grade}" data-zoom-bl="${bl ? 1 : 0}" ${sub ? `data-zoom-sub='${esc(JSON.stringify(sub))}'` : ""} title="${esc(c.name)} — clique pour agrandir"><div class="mini-art" style="background-image:url('${c.image}')"></div><b>${bl ? "BL " : ""}${gradeText(grade)}</b><span>${esc(c.name)}</span>${extra}</div>`;
+  return `<div class="mini mini-slab zoomable rarity-${c.rarity} ${bl ? "is-bl" : ""}" data-zoom-card="${c.id}" data-zoom-grade="${grade}" data-zoom-bl="${bl ? 1 : 0}" ${sub ? `data-zoom-sub='${esc(JSON.stringify(sub))}'` : ""} title="${esc(c.name)} — clique pour agrandir">${miniArt(c)}<b>${bl ? "BL " : ""}${gradeText(grade)}</b><span>${esc(c.name)}</span>${extra}</div>`;
 }
 function miniCard(c, qty, extra = "") {
-  return `<div class="mini zoomable rarity-${c.rarity}" data-zoom-card="${c.id}" title="${esc(c.name)} — clique pour agrandir"><div class="mini-art" style="background-image:url('${c.image}')"></div>${qty ? `<b>×${qty}</b>` : ""}<span>${esc(c.name)}</span>${extra}</div>`;
+  return `<div class="mini zoomable rarity-${c.rarity}" data-zoom-card="${c.id}" title="${esc(c.name)} — clique pour agrandir">${miniArt(c)}${qty ? `<b>×${qty}</b>` : ""}<span>${esc(c.name)}</span>${extra}</div>`;
 }
 
 function profileCardHTML(p, mine) {

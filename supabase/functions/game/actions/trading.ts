@@ -42,7 +42,7 @@ export const tradePropose: ActionHandler = async ({ db, player, cards, body }) =
   return { sent: true };
 };
 
-export const tradesList: ActionHandler = async ({ db, player }) => {
+export const tradesList: ActionHandler = async ({ db, player, reveal }) => {
   const trades = await tradesOfPlayer(db, player.id);
 
   // Lazy expiration of my own proposals: the escrow comes back to me
@@ -56,6 +56,7 @@ export const tradesList: ActionHandler = async ({ db, player }) => {
   const items = await getTradeItemsViews(db, trades.map((t) => t.id));
   const view = (t: typeof trades[number]) => {
     const { offer, want } = items.get(t.id)!;
+    for (const side of [offer, want]) reveal([...Object.keys(side.cards), ...side.slabs.map((s) => s.cardId)]);
     return {
       id: t.id, from: t.proposerName, to: t.recipientName, status: t.status, created_at: t.createdAt,
       offer: { cards: offer.cards, slabs: offer.slabs.map(slabView) },

@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertNotEquals } from "@std/assert";
 import { GRADES } from "../config/grading.ts";
-import { act, dbTest, finishTests, giveCards, giveSlab, newPlayer, setWallet, sql, wallet } from "./support.ts";
+import { act, dbTest, finishTests, giveCards, giveSlab, newPlayer, seedCrops, setWallet, sql, wallet } from "./support.ts";
 
 dbTest("sync creates the player with the starting inventory, then loads it", async () => {
   const p = await newPlayer("Sync");
@@ -167,29 +167,66 @@ dbTest("free pack timer, buying a pack and skipping the timer", async () => {
   assertEquals((await act(p, "skip_timer")).error, "no_gems");
 });
 
+/** The answer of a round, which never leaves the server. */
+const answerOf = async (roundId: string) => (await sql<{ cardId: string }[]>`select card_id from game_rounds where id = ${roundId}`)[0].cardId;
+
 dbTest("mini-games: rounds are server-side, answers pay once", async () => {
   const p = await newPlayer("Game");
   const start = await act(p, "game_start", { mode: "pixel" });
   assert(start.ok, start.message);
+  const answer = await answerOf(start.result.roundId);
   assertEquals(start.result.options.length, 4);
-  assert(start.result.options.some((o: { id: string }) => o.id === start.result.target));
+  assert(start.result.options.some((o: { id: string }) => o.id === answer));
+  assertEquals(start.result.target, undefined);
   assertEquals(start.state.games.pixel, 1);
   const coins = start.state.coins;
 
-  const right = await act(p, "game_answer", { mode: "pixel", roundId: start.result.roundId, cardId: start.result.target });
+  const right = await act(p, "game_answer", { mode: "pixel", roundId: start.result.roundId, cardId: answer });
   assertEquals([right.result.ok, right.result.reward], [true, start.result.reward]);
   assertEquals(right.state.coins, coins + start.result.reward);
-  assertEquals((await act(p, "game_answer", { mode: "pixel", roundId: start.result.roundId, cardId: start.result.target })).error, "no_round");
+  assertEquals((await act(p, "game_answer", { mode: "pixel", roundId: start.result.roundId, cardId: answer })).error, "no_round");
 
   const second = await act(p, "game_start", { mode: "zoom" });
+  const secondAnswer = await answerOf(second.result.roundId);
   const wrong = await act(p, "game_answer", { mode: "zoom", roundId: second.result.roundId, cardId: "nope" });
-  assertEquals([wrong.result.ok, wrong.result.reward, wrong.result.correctId], [false, 0, second.result.target]);
+  assertEquals([wrong.result.ok, wrong.result.reward, wrong.result.correctId], [false, 0, secondAnswer]);
   assertEquals((await act(p, "game_start", { mode: "chess" })).error, "bad_request");
   assertEquals((await act(p, "game_answer", { mode: "zoom", roundId: "not-a-uuid", cardId: "x" })).error, "no_round");
 
   await act(p, "game_start", { mode: "pixel" });
   await act(p, "game_start", { mode: "pixel" });
   assertEquals((await act(p, "game_start", { mode: "pixel" })).error, "no_plays");
+});
+
+dbTest("mini-games: the browser gets a crop under a random name, never the card", async () => {
+  const p = await newPlayer("Crop");
+  for (const mode of ["pixel", "zoom"]) {
+    const start = await act(p, "game_start", { mode });
+    assert(start.ok, start.message);
+    const answer = await answerOf(start.result.roundId);
+    const [crop] = await sql<{ path: string; variant: string }[]>`select path, variant from card_crops where card_id = ${answer} and path = ${start.result.crop.split("/").pop()}`;
+    assert(crop, "the crop belongs to the card of the round");
+    assert(crop.variant.startsWith(mode));
+    assert(start.result.crop.includes("/card-crops/"));
+    assertEquals(Object.keys(start.images), [], "the image of the card is not revealed");
+    await act(p, "game_answer", { mode, roundId: start.result.roundId, cardId: answer });
+  }
+});
+
+dbTest("mini-games: a card without a pre-rendered crop is never drawn, and no crop means no game", async () => {
+  const p = await newPlayer("NoCrop");
+  await sql`delete from card_crops where variant like 'pixel:%' and card_id <> 'T001'`;
+  try {
+    for (let i = 0; i < 3; i++) {
+      const start = await act(p, "game_start", { mode: "pixel" });
+      assertEquals(await answerOf(start.result.roundId), "T001");
+    }
+    await sql`delete from card_crops where variant like 'zoom:%'`;
+    const none = await act(p, "game_start", { mode: "zoom" });
+    assertEquals([none.ok, none.error, none.state.games.zoom], [false, "unavailable", 0]);
+  } finally {
+    await seedCrops();
+  }
 });
 
 dbTest("betting wins or loses the stake", async () => {

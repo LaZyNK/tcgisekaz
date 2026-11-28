@@ -14,6 +14,8 @@ export interface ActionContext {
   player: Player;
   cards: CardCatalog;
   body: Body;
+  /** Declares the cards this action shows to the player: their images are sent along with the response. */
+  reveal: (cardIds: Iterable<string>) => void;
 }
 
 export type ActionResult = Record<string, unknown>;

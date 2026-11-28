@@ -1,9 +1,12 @@
 import {
   BET_MULTIPLIER, BET_OPTIONS, BET_SLOTS, GAME_DAILY_PLAYS, GEM_DROP_CHANCE, PIXEL_LEVELS, ROUND_OPTIONS, ZOOM_LEVELS,
+  ZOOM_POSITIONS,
 } from "../config/minigames.ts";
 import type { ActionHandler } from "../core/context.ts";
 import { fail } from "../core/errors.ts";
+import { type Crop, cropVariant } from "../domain/crops.ts";
 import { GAME_MODES, type GameMode } from "../domain/enums.ts";
+import { cropUrls } from "../repositories/card-images.ts";
 import { getPlaysOn, recordPlay, saveRound, takeRound } from "../repositories/games.ts";
 import { incrementStats } from "../repositories/stats.ts";
 import { trackQuest } from "../services/quests.ts";
@@ -17,7 +20,20 @@ const parseMode = (value: unknown): GameMode => {
   return mode as GameMode;
 };
 
-/** Starts a Pixel / Zoom round. The target card (the answer) never leaves the server until the round is answered. */
+/** The crop to show and its reward: the harder the crop, the bigger the reward. */
+function drawLevel(mode: GameMode): { crop: Crop; reward: number } {
+  if (mode === "pixel") {
+    const level = pick(PIXEL_LEVELS);
+    return { crop: { mode, cells: level.cells }, reward: level.reward };
+  }
+  const level = pick(ZOOM_LEVELS);
+  return { crop: { mode, fraction: level.fraction, x: pick(ZOOM_POSITIONS), y: pick(ZOOM_POSITIONS) }, reward: level.reward };
+}
+
+/**
+ * Starts a Pixel / Zoom round. The browser receives a pre-rendered crop of the card, never the card: its id
+ * (the answer) and its full image stay on the server, so a card the player has not discovered is not revealed.
+ */
 export const gameStart: ActionHandler = async ({ db, player, cards, body }) => {
   const mode = parseMode(body.mode);
   const day = parisDay();
@@ -26,25 +42,18 @@ export const gameStart: ActionHandler = async ({ db, player, cards, body }) => {
   }
   if (cards.list.length < ROUND_OPTIONS) fail("bad_request", "Pas assez de cartes pour jouer.");
 
-  const target = pick(cards.list);
+  const { crop, reward } = drawLevel(mode);
+  const crops = await cropUrls(db, cropVariant(crop));
+  const playable = cards.list.filter((c) => crops.has(c.id));
+  if (!playable.length) fail("unavailable", "Ce jeu est momentanément indisponible.");
+  const target = pick(playable);
   const decoys = shuffle(cards.list.filter((c) => c.id !== target.id)).slice(0, ROUND_OPTIONS - 1);
   const options = shuffle([target, ...decoys]);
-  let params: Record<string, number>;
-  let reward: number;
-  if (mode === "pixel") {
-    const level = pick(PIXEL_LEVELS);
-    params = { cells: level.cells };
-    reward = level.reward;
-  } else {
-    const level = pick(ZOOM_LEVELS);
-    params = { frac: level.fraction, x: rnd(), y: rnd() };
-    reward = level.reward;
-  }
 
   await recordPlay(db, player.id, mode, day);   // a round counts as soon as it starts
   const roundId = crypto.randomUUID();
   await saveRound(db, player.id, { id: roundId, mode, cardId: target.id, reward });
-  return { roundId, mode, target: target.id, options: options.map((c) => ({ id: c.id, name: c.name })), params, reward };
+  return { roundId, mode, options: options.map((c) => ({ id: c.id, name: c.name })), crop: crops.get(target.id), reward };
 };
 
 export const gameAnswer: ActionHandler = async ({ db, player, cards, body }) => {

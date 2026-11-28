@@ -1,0 +1,13 @@
+{
+  "imports": {
+    "postgres": "npm:postgres@4.1.1",
+    "@jsquash/webp": "npm:@jsquash/webp@1.5.0",
+    "@std/assert": "jsr:@std/assert@1.0.13",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.119.2"
+  },
+  "tasks": {
+    "check": "deno check *.ts",
+    "test": "deno test crops.test.ts"
+  },
+  "compilerOptions": { "strict": true }
+}

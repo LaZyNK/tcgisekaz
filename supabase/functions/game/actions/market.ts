@@ -19,12 +19,13 @@ import { listingHoldings, listingView, saleProceeds } from "../services/market.t
 import { trackQuest } from "../services/quests.ts";
 import { clampInt, text, toInt } from "../utils/validation.ts";
 
-export const marketBrowse: ActionHandler = async ({ db, player, body }) => {
+export const marketBrowse: ActionHandler = async ({ db, player, body, reveal }) => {
   const filter: BrowseFilter = {
     kind: body.kind === "card" || body.kind === "slab" ? body.kind : undefined,
     cardId: body.cardId ? text(body.cardId) : undefined,
   };
   const [others, mine] = await Promise.all([browseOthers(db, player.id, filter, MARKET_BROWSE_LIMIT), activeOfSeller(db, player.id)]);
+  reveal([...others, ...mine].map((l) => l.cardId));
   return {
     listings: others.map(listingView),
     mine: mine.map(listingView),
