@@ -3,7 +3,7 @@
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... SUPABASE_DB_URL=... \
 //     deno run --allow-env --allow-net --allow-read upload-card-images.ts <image-folder>
 //
-// <image-folder> holds one `<card id>.webp` per card (512 × 512). The file name of each card in Storage is the random
+// <image-folder> holds one `<card id>.webp` per card (512 × 512; an animated one is fine). The file name of each card in Storage is the random
 // one assigned by the card_images migration, so an image is not reachable from its card id. Safe to run again: images
 // already in the bucket and crops already rendered are skipped. To replace the image of a card, give it a new file
 // name first (the old one may stay cached by browsers for a year):
@@ -16,6 +16,7 @@ import { CARD_CROPS_BUCKET, CARD_IMAGES_BUCKET } from "../functions/game/config/
 import { ZOOM_CROP_PIXELS } from "../functions/game/config/minigames.ts";
 import { allCrops, type Crop, cropVariant } from "../functions/game/domain/crops.ts";
 import { pixelate, type Rgba, zoomCrop } from "./crops.ts";
+import { asStill } from "./webp.ts";
 
 const CACHE_SECONDS = "31536000";   // the names are never reused, so browsers can keep the files for a year
 const PARALLEL_UPLOADS = 8;
@@ -68,7 +69,8 @@ async function renderMissingCrops(cardId: string, bytes: Uint8Array): Promise<nu
   const todo = allCrops().filter((c) => !done.has(cropVariant(c)));
   if (!todo.length) return 0;
 
-  const decoded = await decode(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+  const still = asStill(bytes);   // animated art: the crops come from its first frame
+  const decoded = await decode(still.buffer.slice(still.byteOffset, still.byteOffset + still.byteLength) as ArrayBuffer);
   const image: Rgba = { width: decoded.width, height: decoded.height, data: decoded.data as Uint8ClampedArray<ArrayBuffer> };
   for (let i = 0; i < todo.length; i += PARALLEL_UPLOADS) {
     await Promise.all(todo.slice(i, i + PARALLEL_UPLOADS).map(async (crop) => {

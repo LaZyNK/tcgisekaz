@@ -7,7 +7,7 @@
   },
   "tasks": {
     "check": "deno check *.ts",
-    "test": "deno test crops.test.ts"
+    "test": "deno test --allow-read"
   },
   "compilerOptions": { "strict": true }
 }
