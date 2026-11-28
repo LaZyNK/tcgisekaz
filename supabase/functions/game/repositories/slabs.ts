@@ -1,0 +1,84 @@
+import type { Db } from "../core/db.ts";
+import type { NewSlab, Slab } from "../domain/types.ts";
+import { newSlabUid } from "../domain/slabs.ts";
+
+type SlabRow = {
+  id: string; uid: string; cardId: string; grade: number; blackLabel: boolean;
+  centering: number; corners: number; edges: number; surface: number; quality: number;
+};
+export const toSlab = (r: SlabRow): Slab => ({
+  id: r.id, uid: r.uid, cardId: r.cardId, grade: r.grade, isBlackLabel: r.blackLabel, quality: r.quality,
+  subgrades: { centering: r.centering, corners: r.corners, edges: r.edges, surface: r.surface },
+});
+const SELECT = `id, uid, card_id, grade, black_label, centering, corners, edges, surface, quality`;
+
+/** The player's slabs, most recently acquired first. */
+export async function listOwned(db: Db, playerId: string, limit = 100_000): Promise<Slab[]> {
+  const rows = await db<SlabRow[]>`
+    select ${db.unsafe(SELECT)} from slabs where owner_id = ${playerId} order by acquired_at desc, id limit ${limit}`;
+  return rows.map(toSlab);
+}
+
+export async function findOwnedByUids(db: Db, playerId: string, uids: string[]): Promise<Slab[]> {
+  if (!uids.length) return [];
+  const rows = await db<SlabRow[]>`
+    select ${db.unsafe(SELECT)} from slabs where owner_id = ${playerId} and uid = any(${uids}::text[])`;
+  return rows.map(toSlab);
+}
+
+export async function findByIds(db: Db, ids: string[]): Promise<Slab[]> {
+  if (!ids.length) return [];
+  const rows = await db<SlabRow[]>`select ${db.unsafe(SELECT)} from slabs where id = any(${ids}::uuid[])`;
+  return rows.map(toSlab);
+}
+
+export async function countOwned(db: Db, playerId: string, ids: string[]): Promise<number> {
+  if (!ids.length) return 0;
+  const [{ n }] = await db<{ n: number }[]>`
+    select count(*)::int as n from slabs where owner_id = ${playerId} and id = any(${ids}::uuid[])`;
+  return n;
+}
+
+export async function gradesOfCard(db: Db, playerId: string, cardId: string): Promise<Set<number>> {
+  const rows = await db<{ grade: number }[]>`select distinct grade from slabs where owner_id = ${playerId} and card_id = ${cardId}`;
+  return new Set(rows.map((r) => r.grade));
+}
+
+export async function summarize(db: Db, playerId: string): Promise<{ hasGemMint: boolean; hasBlackLabel: boolean }> {
+  const [row] = await db<{ gemMint: boolean | null; blackLabel: boolean | null }[]>`
+    select bool_or(grade = 10) as gem_mint, bool_or(black_label) as black_label from slabs where owner_id = ${playerId}`;
+  return { hasGemMint: !!row.gemMint, hasBlackLabel: !!row.blackLabel };
+}
+
+/** Creates slabs with fresh certificate numbers (a collision just draws another number). */
+export async function createSlabs(db: Db, ownerId: string, slabs: NewSlab[]): Promise<Slab[]> {
+  const created: Slab[] = [];
+  for (const s of slabs) {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const [row] = await db<SlabRow[]>`
+        insert into slabs (uid, card_id, owner_id, grade, black_label, centering, corners, edges, surface, acquired_at)
+        values (${newSlabUid()}, ${s.cardId}, ${ownerId}, ${s.grade}, ${s.isBlackLabel}, ${s.subgrades.centering},
+                ${s.subgrades.corners}, ${s.subgrades.edges}, ${s.subgrades.surface}, clock_timestamp())
+        on conflict (uid) do nothing
+        returning ${db.unsafe(SELECT)}`;
+      if (row) { created.push(toSlab(row)); break; }
+    }
+  }
+  return created;
+}
+
+/** Moves slabs between an owner and escrow (null). Returns false when one of them is not held by `from`. */
+export async function transfer(db: Db, ids: string[], from: string | null, to: string | null): Promise<boolean> {
+  if (!ids.length) return true;
+  const rows = await db`
+    update slabs set owner_id = ${to}, acquired_at = clock_timestamp()
+    where id = any(${ids}::uuid[]) and owner_id is not distinct from ${from} and recycled_at is null
+    returning id`;
+  return rows.length === ids.length;
+}
+
+/** Recycled slabs stay in the table (no owner) so listings and trades that mention them keep working. */
+export async function retire(db: Db, ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  await db`update slabs set owner_id = null, recycled_at = now() where id = any(${ids}::uuid[])`;
+}
