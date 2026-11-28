@@ -1108,7 +1108,7 @@ select {
 
 /* Dos de carte illustré (toutes éditions) */
 .flip-back {
-  background: url("assets/cards/back.webp?v=42") center / 100% 100% no-repeat, #12070a;
+  background: url("assets/cards/back.webp?v=43") center / 100% 100% no-repeat, #12070a;
   border: none;
   position: absolute;
 }
@@ -1187,7 +1187,7 @@ button:disabled.soc-btn { opacity: .45; cursor: not-allowed; }
 .shop-item.is-eq { border-color: var(--gold-hi); box-shadow: 0 0 12px rgba(217,180,90,.35); }
 .shop-prev { height: 62px; width: 100%; display: flex; align-items: center; justify-content: center; }
 .banner-prev { width: 100%; height: 100%; border-radius: 8px; background-size: cover; }
-.back-prev { width: 44px; height: 62px; border-radius: 6px; background: url("assets/cards/back.webp?v=42") center / 100% 100%; }
+.back-prev { width: 44px; height: 62px; border-radius: 6px; background: url("assets/cards/back.webp?v=43") center / 100% 100%; }
 .back-prev[data-back=azure] { filter: hue-rotate(190deg) saturate(1.3); } .back-prev[data-back=emerald] { filter: hue-rotate(110deg) saturate(1.2); }
 .back-prev[data-back=crimson] { filter: saturate(1.6) brightness(1.1); } .back-prev[data-back=gold] { filter: sepia(1) saturate(2.4) brightness(1.15); }
 

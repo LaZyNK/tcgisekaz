@@ -1198,7 +1198,7 @@ function updateUI() {
   // Sélecteur Gradation
   const gradingSelect = document.getElementById("grading-select");
   const previousGrading = gradingSelect.value;
-  const ownedIds = Object.keys(state.collection);
+  const ownedIds = Object.keys(state.collection).sort();
   gradingSelect.innerHTML = ownedIds.length
     ? ownedIds.map(id => {
         const c = CARD_DATABASE.find(x => x.id === id);
