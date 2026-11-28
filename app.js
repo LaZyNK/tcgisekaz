@@ -592,9 +592,10 @@ function updateMultiButtons() {
     b.disabled = packsAffordable() < n;
   });
 }
-document.getElementById("btn-close-modal").addEventListener("click", () => {
-  document.getElementById("pack-modal").classList.add("hidden");
-});
+function closePackModal() { document.getElementById("pack-modal").classList.add("hidden"); }
+document.getElementById("btn-close-modal").addEventListener("click", closePackModal);
+document.getElementById("btn-modal-x").addEventListener("click", closePackModal);
+document.addEventListener("keydown", e => { if (e.key === "Escape") closePackModal(); });
 
 document.getElementById("btn-buy-pack").addEventListener("click", async () => {
   if (blocked()) return;
