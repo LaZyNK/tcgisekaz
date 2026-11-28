@@ -33,3 +33,5 @@ jobs:
           private_key: ${{ secrets.SSH_KEY }}
           local_path: './dist'
           remote_path: '/srv/www/isekaz/tgc'
+          # The action's default keep=[] runs its loop once with an empty name and deletes the new version folder
+          keep: '[".keep"]'
