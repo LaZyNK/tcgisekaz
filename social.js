@@ -42,6 +42,12 @@ const needLogin = () => { if (!serverMode()) { showToast(currentUser ? "☁️ S
 const loginBox = what => `<div class="soc-login"><p>🔒 ${what} nécessite un compte en ligne.</p><p class="soc-muted">Connecte-toi avec Discord : ta progression d'invité sera importée et tu pourras profiter des quêtes, échanges, marché et profil public.</p></div>`;
 const gradeText = g => String(g);
 const bySlab = (a, b) => String(a.cardId).localeCompare(String(b.cardId)) || b.grade - a.grade || (b.isBlackLabel ? 1 : 0) - (a.isBlackLabel ? 1 : 0);
+const groupSlabs = list => {
+  const m = new Map();
+  for (const g of list.slice().sort(bySlab)) { const k = `${g.cardId}|${g.grade}|${g.isBlackLabel ? 1 : 0}`; if (!m.has(k)) m.set(k, { key: k, first: g, uids: [] }); m.get(k).uids.push(g.uid); }
+  return [...m.values()];
+};
+const slabListFor = side => side === "offer" ? state.gradedCards : (tp.theirs.slabs || []);
 const money = (c, g) => `${c ? "🪙 " + c : ""}${c && g ? " · " : ""}${g ? "💎 " + g : ""}`;
 
 /* ---------- Appliquer les cosmétiques équipés au site ---------- */
@@ -441,11 +447,11 @@ function pickerHTML(side, collection, slabs) {
     return `<div class="pick-row ${n ? "on" : ""}"><span class="pick-name rarity-${c.rarity}">#${id} ${esc(c.name)} <small class="soc-muted">×${q}</small></span>
       <span class="pick-step"><button data-pick-dec="${side}:${id}">−</button><b>${n}</b><button data-pick-inc="${side}:${id}:${q}">+</button></span></div>`;
   }).join("");
-  const slabRows = (slabs || []).slice().sort(bySlab).map(s => {
-    const c = cardOf(s.cardId); if (!c) return "";
-    const on = sel.slabs.has(s.uid);
-    return `<div class="pick-row ${on ? "on" : ""}"><span class="pick-name rarity-${c.rarity}">${s.isBlackLabel ? "BL " : ""}${gradeText(s.grade)} · #${s.cardId} ${esc(c.name)}</span>
-      <span class="pick-step"><button data-pick-slab="${side}:${s.uid}">${on ? "✔" : "＋"}</button></span></div>`;
+  const slabRows = groupSlabs(slabs || []).map(gr => {
+    const s = gr.first, c = cardOf(s.cardId); if (!c) return "";
+    const n = gr.uids.filter(u => sel.slabs.has(u)).length;
+    return `<div class="pick-row ${n ? "on" : ""}"><span class="pick-name rarity-${c.rarity}">${s.isBlackLabel ? "BL " : ""}${gradeText(s.grade)} · #${s.cardId} ${esc(c.name)}${gr.uids.length > 1 ? ` <small class="soc-muted">×${gr.uids.length}</small>` : ""}</span>
+      <span class="pick-step"><button data-pick-sdec="${side}:${gr.key}">−</button><b>${n}</b><button data-pick-sinc="${side}:${gr.key}">+</button></span></div>`;
   }).join("");
   return `<div class="pick-list">${cardRows || ""}${slabRows || ""}${!cardRows && !slabRows ? `<p class="soc-muted">Rien à proposer.</p>` : ""}</div>`;
 }
@@ -471,6 +477,15 @@ async function modalClick(e) {
     if (t.hasAttribute("data-tp-load")) { loadTheirs(); return; }
     if (d.pickInc) { const [s, id, max] = d.pickInc.split(":"); tp[s].cards[id] = Math.min(Number(max), (tp[s].cards[id] || 0) + 1); drawTradeModal(); return; }
     if (d.pickDec) { const [s, id] = d.pickDec.split(":"); const n = (tp[s].cards[id] || 0) - 1; if (n > 0) tp[s].cards[id] = n; else delete tp[s].cards[id]; drawTradeModal(); return; }
+    if (d.pickSinc || d.pickSdec) {
+      const [side, key] = (d.pickSinc || d.pickSdec).split(":");
+      const gr = groupSlabs(slabListFor(side)).find(x => x.key === key);
+      if (gr) {
+        if (d.pickSinc) { const u = gr.uids.find(x => !tp[side].slabs.has(x)); if (u) tp[side].slabs.add(u); }
+        else { const u = gr.uids.slice().reverse().find(x => tp[side].slabs.has(x)); if (u) tp[side].slabs.delete(u); }
+      }
+      drawTradeModal(); return;
+    }
     if (d.pickSlab) { const [s, uid] = d.pickSlab.split(":"); tp[s].slabs.has(uid) ? tp[s].slabs.delete(uid) : tp[s].slabs.add(uid); drawTradeModal(); return; }
     if (t.hasAttribute("data-tp-send")) {
       const pack = x => ({ cards: x.cards, slabs: [...x.slabs] });
@@ -495,8 +510,8 @@ function openSellModal() {
     <div class="pick-list">${cards.map(([id, q]) => { const c = cardOf(id); return `<div class="pick-row"><span class="pick-name rarity-${c.rarity}">#${id} ${esc(c.name)} <small class="soc-muted">×${q}</small></span>
       <button class="btn-secondary soc-btn" data-sell-card="${id}">Vendre 🪙 ${priceOf(c)}</button></div>`; }).join("") || `<p class="soc-muted">Aucune carte.</p>`}</div>
     <h4>Cartes gradées <small class="soc-muted">(tu fixes le prix : 20 à 100 000 🪙)</small></h4>
-    <div class="pick-list">${state.gradedCards.slice().sort(bySlab).map(g => { const c = cardOf(g.cardId); return c ? `<div class="pick-row"><span class="pick-name rarity-${c.rarity}">${g.isBlackLabel ? "BL " : ""}${gradeText(g.grade)} · #${g.cardId} ${esc(c.name)}</span>
-      <span class="pick-step"><input class="sell-price" id="price-${g.uid}" type="number" min="20" max="100000" placeholder="prix" style="width:90px"><button class="btn-secondary soc-btn" data-sell-slab="${g.uid}">Vendre</button></span></div>` : ""; }).join("") || `<p class="soc-muted">Aucune carte gradée.</p>`}</div>`;
+    <div class="pick-list">${groupSlabs(state.gradedCards).map(gr => { const g = gr.first, c = cardOf(g.cardId); return c ? `<div class="pick-row"><span class="pick-name rarity-${c.rarity}">${g.isBlackLabel ? "BL " : ""}${gradeText(g.grade)} · #${g.cardId} ${esc(c.name)}${gr.uids.length > 1 ? ` <small class="soc-muted">×${gr.uids.length}</small>` : ""}</span>
+      <span class="pick-step"><input class="sell-price" id="price-${g.uid}" type="number" min="20" max="100000" placeholder="prix" style="width:90px"><button class="btn-secondary soc-btn" data-sell-slab="${g.uid}">Vendre 1</button></span></div>` : ""; }).join("") || `<p class="soc-muted">Aucune carte gradée.</p>`}</div>`;
 }
 async function sellCard(id) {
   const r = await api("market_list", { kind: "card", cardId: id, qty: 1 });
