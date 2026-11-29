@@ -7,7 +7,9 @@
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://nwvrymlezekhjxuypvgb.supabase.co" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+  <!-- The ?v= of the local scripts and stylesheet is replaced by a hash of their content at build time (scripts/build.mjs): no need to bump it -->
   <link rel="stylesheet" href="style.css?v=50">
 </head>
 <body>
@@ -17,7 +19,7 @@
 
   <!-- BARRE DE NAVIGATION -->
   <header class="navbar">
-    <a class="logo-link" href="./" aria-label="TCG Isekaz - accueil"><img src="assets/logo.png" alt="TCG Isekaz" width="118" height="118"></a>
+    <a class="logo-link" href="./" aria-label="TCG Isekaz - accueil"><img src="assets/logo.webp" alt="TCG Isekaz" width="118" height="118"></a>
 
     <nav class="nav-pills">
       <button class="nav-btn active" data-tab="boosters">BOOSTERS</button>
@@ -195,7 +197,7 @@
   </main>
 
   <footer class="site-footer">
-    <a href="https://vasco.network/legal?domain=tgc.isekaz.fr" target="_blank" rel="noopener">Mentions légales</a>
+    <a href="https://vasco.network/legal?domain=tcg.isekaz.fr" target="_blank" rel="noopener">Mentions légales</a>
   </footer>
 
   <!-- MODAL D'OUVERTURE DE BOOSTER -->
@@ -221,7 +223,10 @@
   <!-- TOAST DE NOTIFICATION -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Exact version, same as supabase/functions/game/deno.json: "@2" followed every release and is cached for 7 days only, this URL is immutable.
+       Bumping it means updating the hash: openssl dgst -sha384 -binary <file> | openssl base64 -A -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"
+          integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
   <script src="cards.js?v=50"></script>
   <script src="app.js?v=50"></script>
   <script src="games.js?v=50"></script>

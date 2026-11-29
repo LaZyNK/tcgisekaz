@@ -25,15 +25,28 @@ function blocked() {                    // connecté mais pas encore synchronis�
   if (currentUser && !serverMode()) { showToast("☁️ Synchronisation en cours, un instant…"); return true; }
   return false;
 }
+// JSON of the last server state applied. Must be reset whenever `state` is replaced by something else (sign-out).
+let lastServerState = null;
 function applyServer(r) {
   if (!r || !r.state) return;
   if (r.now) clockSkew = r.now - Date.now();
-  if (r.images) Object.assign(CARD_IMAGES, r.images);
-  const edition = state.edition;
-  state = migrateState(r.state);
-  if (EDITIONS[edition]) state.edition = edition;   // l'édition affichée reste un choix local
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (_) {}
-  updateUI();
+  let imagesChanged = false;
+  for (const id in r.images || {}) {
+    if (CARD_IMAGES[id] !== r.images[id]) { CARD_IMAGES[id] = r.images[id]; imagesChanged = true; }
+  }
+  // The 60 s poll and every read-only call return the state we already show: skip redrawing every grid and
+  // rewriting localStorage for nothing
+  const serialized = JSON.stringify(r.state);
+  if (serialized !== lastServerState || imagesChanged) {
+    lastServerState = serialized;
+    const edition = state.edition;
+    state = migrateState(r.state);
+    if (EDITIONS[edition]) state.edition = edition;   // l'édition affichée reste un choix local
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (_) {}
+    updateUI();
+  } else {
+    updateDailyButton();   // midnight can pass without the state changing
+  }
   if (r.completeGems > 0) setTimeout(() => showToast(`💎 Carte complète : +💎 ${r.completeGems}`), 400);
   if (typeof socialOnServer === "function") socialOnServer(r);
 }
@@ -1077,11 +1090,16 @@ function renderEditionPicker() {
     pack.style.background = ed.gradient;
   }
 
-  // Précharge toutes les illustrations de paquets une seule fois
+  // Preload the pack art and the card back once, but after the page has loaded: ~420 kB that are only needed
+  // at the next click must not compete with what is already on screen
   if (!renderEditionPicker.preloaded) {
-    Object.values(EDITIONS).forEach(e => { if (e.pack) new Image().src = e.pack; });
     renderEditionPicker.preloaded = true;
-    new Image().src = "assets/cards/back.webp?v=41";
+    const preload = () => {
+      Object.values(EDITIONS).forEach(e => { if (e.pack) new Image().src = e.pack; });
+      new Image().src = "assets/cards/back.webp?v=48";   // the exact URL style.css uses, otherwise it is downloaded twice
+    };
+    const later = () => setTimeout(preload, 1500);
+    if (document.readyState === "complete") later(); else window.addEventListener("load", later, { once: true });
   }
 }
 
@@ -1265,13 +1283,24 @@ loginBtn.addEventListener("click", async () => {
 });
 
 let syncing = false;
+const SYNC_RETRY_DELAYS_MS = [1500, 4000, 10000, 30000];   // 5 attempts over about 45 s
 async function syncFromCloud() {
   if (!currentUser || syncedFor === currentUser.id || syncing) return;
   syncing = true;
   const userId = currentUser.id;
-  // Le serveur crée la sauvegarde (en important, plafonnée, la progression d'invité) ou renvoie l'existante
-  const r = await api("sync", { guest: state }, { silent: true });
+  lastServerState = null;   // the first sync always redraws, whatever was shown before
+  // Le serveur crée la sauvegarde (en important, plafonnée, la progression d'invité) ou renvoie l'existante.
+  // Retried: one failed attempt would otherwise block every action ("Synchronisation en cours") until the page is reloaded.
+  // Safe to repeat, the guest's progress is only imported when the account is created.
+  let r = await api("sync", { guest: state }, { silent: true });
+  for (const delay of SYNC_RETRY_DELAYS_MS) {
+    if (r.ok) break;
+    await new Promise(resolve => setTimeout(resolve, delay));
+    if (!currentUser || currentUser.id !== userId) break;
+    r = await api("sync", { guest: state }, { silent: true });
+  }
   syncing = false;
+  if (!currentUser || currentUser.id !== userId) return;   // signed out (or switched) while waiting
   if (!r.ok) {
     showToast("❌ Impossible de synchroniser ta sauvegarde.");
     return;
@@ -1291,7 +1320,7 @@ sb.auth.onAuthStateChange((event, session) => {
   if (!currentUser) syncedFor = null;
   if (event === "SIGNED_OUT") {
     // La progression reste dans le compte en ligne ; on repart d'un mode invité tout neuf
-    state = newGuestState(); clockSkew = 0;
+    state = newGuestState(); clockSkew = 0; lastServerState = null;
     for (const id in CARD_IMAGES) delete CARD_IMAGES[id];   // sans compte, plus d'illustrations
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (_) {}
     updateUI();
