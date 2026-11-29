@@ -222,8 +222,10 @@ l'image". The function never carries or processes a file; the work is split like
 2. The browser (`admin.js`) turns the picture into a 512 x 512 WebP (a WebP of exactly that size, animated or not, is sent
    as it is; anything else is cropped around its centre and converted), renders the crops on a canvas (a pixel crop is a few
    colour blocks, lossless where the browser can; a zoom crop is a window at one of the fixed positions) and uploads all 42
-   files straight to Storage with the supabase-js client and the public key. It needs a browser that can encode WebP
-   (Chrome, Firefox; not Safari) unless the file already is a 512 x 512 WebP.
+   files straight to Storage with the supabase-js client and the public key. Chrome and Firefox encode WebP from a canvas;
+   Safari's canvas answers with a PNG, so there `admin.js` loads a WebAssembly build of libwebp (`@jsquash/webp`, pinned in
+   `pnpm-lock.yaml`) the first time it needs it. `scripts/build.mjs` bundles it into `dist/vendor/` (with its two `.wasm`
+   files, which must be served next to it) so that it runs from our own origin and not from a CDN, with the admin's session.
 3. `admin_card_image_commit` checks that every file is in Storage (`info`: a WebP, a plausible size) and that the files
    are exactly the set the games need, then points the card at them in one go: the new image path, `uploaded_at`, and the
    whole set of crops replaced. If anything is wrong the card is left as it was.
