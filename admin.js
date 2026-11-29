@@ -7,6 +7,7 @@ const ADMIN = { sub: "players", query: "", offset: 0, list: null, sheet: null, c
 
 const adminIsAdmin = () => !!currentUser && state.role === "admin";
 const adminRoot = () => document.getElementById("tab-admin");
+const adminBadges = p => `${p.role === "admin" ? ` <span class="admin-badge">ADMIN</span>` : ""}${p.leaderboardHidden ? ` <span class="admin-badge muted" title="Absent des classements, sans récompense de classement">MASQUÉ</span>` : ""}`;
 const adminDate = iso => (iso ? new Date(iso).toLocaleDateString("fr-FR") : "—");
 const adminCardName = id => { const c = cardOf(id); return c ? `${c.id} · ${c.name}` : id; };
 const adminCosmeticName = c => c.label || ((COSM[c.slot] || []).find(([id]) => id === c.id) || [])[1] || c.id;
@@ -55,7 +56,7 @@ function drawAdminList() {
   const { players, total, offset } = ADMIN.list;
   const rows = players.map(p => `
     <tr class="admin-row" data-adm-open="${esc(p.id)}">
-      <td>${esc(p.username)}${p.role === "admin" ? ` <span class="admin-badge">ADMIN</span>` : ""}<small class="admin-sub">${esc(p.discordId || "")}</small></td>
+      <td>${esc(p.username)}${adminBadges(p)}<small class="admin-sub">${esc(p.discordId || "")}</small></td>
       <td>${p.coins}</td><td>${p.gems}</td><td>${p.packs}</td>
       <td>${p.isPublic ? "oui" : "non"}</td><td>${adminDate(p.createdAt)}</td>
     </tr>`).join("");
@@ -128,7 +129,7 @@ function drawAdminSheet() {
       <div class="admin-head">
         ${p.avatarUrl ? `<img class="pf-avatar sm" src="${esc(p.avatarUrl)}" alt="">` : `<div class="pf-avatar sm">${esc(p.username.charAt(0).toUpperCase())}</div>`}
         <div>
-          <h2>${esc(p.username)}${p.role === "admin" ? ` <span class="admin-badge">ADMIN</span>` : ""}</h2>
+          <h2>${esc(p.username)}${adminBadges(p)}</h2>
           <p class="soc-muted">id ${esc(p.id)} · Discord ${esc(p.discordId || "—")} · inscrit le ${adminDate(p.createdAt)} · série quotidienne ${p.dailyStreak} j</p>
         </div>
       </div>
@@ -143,6 +144,8 @@ function drawAdminSheet() {
         <label>Boosters <input id="adm-packs" type="number" min="0" step="1" value="${p.packs}"></label>
         <label class="wide">Bio <textarea id="adm-bio" maxlength="200" rows="3">${esc(p.bio || "")}</textarea></label>
         <label class="pf-check wide"><input type="checkbox" id="adm-public" ${p.isPublic ? "checked" : ""}> Profil public</label>
+        <label class="pf-check wide"><input type="checkbox" id="adm-hidden" ${p.leaderboardHidden ? "checked" : ""}> Masqué des classements</label>
+        <p class="soc-muted wide">Un joueur masqué n'apparaît dans aucun classement et n'a droit à aucune récompense de classement : il ne prend pas de rang, ceux qui le suivent remontent. Son profil reste visible tant qu'il est public.</p>
         <div class="wide"><button class="btn-primary" data-adm="save">ENREGISTRER</button>
           <span class="soc-muted">Seuls les champs modifiés sont envoyés.</span></div>
       </div>
@@ -285,6 +288,7 @@ async function adminSavePlayer() {
   if (field("adm-username").value.trim() !== p.username) body.username = field("adm-username").value.trim();
   if (field("adm-bio").value !== (p.bio || "")) body.bio = field("adm-bio").value;
   if (field("adm-public").checked !== p.isPublic) body.isPublic = field("adm-public").checked;
+  if (field("adm-hidden").checked !== p.leaderboardHidden) body.leaderboardHidden = field("adm-hidden").checked;
   for (const key of ["coins", "gems", "packs"]) {
     const raw = field("adm-" + key).value.trim();
     const value = raw === "" ? NaN : Number(raw);   // NaN travels as null, which the server refuses
