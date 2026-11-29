@@ -58,7 +58,7 @@ function getPool(): Pool {
  * player waits behind it (minutes were seen in production). The orphan now ends itself within seconds, and a request
  * stuck behind a lock gives up after `lock_timeout` with a retryable error (see `isBusy`). A legitimate request takes a
  * fraction of a second; the slowest, a Discord check, waits at most 5 s. Needs Postgres 17 for `transaction_timeout`.
- * SET LOCAL works behind any pooler, and goes out in the same flight as the first statement of the work.
+ * SET LOCAL works behind any pooler.
  */
 const TRANSACTION_LIMITS = `
   set local lock_timeout = '5s';
@@ -76,9 +76,8 @@ export async function inTransaction<T>(work: (tx: Db) => Promise<T>, attempts = 
   for (let attempt = 1;; attempt++) {
     try {
       return await getPool().begin(async (tx) => {
-        const limits = tx.unsafe(TRANSACTION_LIMITS).execute();
-        const [, result] = await Promise.all([limits, work(tx)]);
-        return result;
+        await tx.unsafe(TRANSACTION_LIMITS);   // awaited: a statement queued behind it was never written on the hosted runtime
+        return await work(tx);
       }) as T;
     } catch (e) {
       const code = (e as { code?: string }).code ?? "";

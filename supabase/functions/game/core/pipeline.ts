@@ -33,8 +33,22 @@ async function snapshot(tx: Db, player: Player) {
  * (completed-card rewards, wallet, notifications) and return the fresh state.
  */
 export function runAction(user: AuthUser, action: string, body: Body, handler: ActionHandler) {
+  // Where the request is, so that an error (a connection cut while the request waited) says what it was doing
+  let stage = "start";
+  const mark = (next: string) => { stage = next; };
   return inTransaction(async (tx) => {
+    try {
+      return await settle(tx);
+    } catch (e) {
+      if (e instanceof Error) (e as Error & { stage?: string }).stage = `${action} / ${stage}`;
+      throw e;
+    }
+  });
+
+  async function settle(tx: Db) {
+    mark("catalog");
     const cards = await loadCatalog(tx);
+    mark("player");
     const { player, created, imported } = await loadOrCreatePlayer(tx, user, action, body, cards);
     const walletBefore = { ...player };
     const walletAtStart = walletSnapshot(player);
@@ -42,6 +56,7 @@ export function runAction(user: AuthUser, action: string, body: Body, handler: A
     const revealed = new Set<string>();
     const reveal = (cardIds: Iterable<string>) => { for (const id of cardIds) revealed.add(id); };
     let result;
+    mark("handler");
     try {
       const context = { db: tx, user, player, cards, body, reveal };
       result = await (handler.readOnly ? handler(context) : tx.savepoint((sp) => handler({ ...context, db: sp })));
@@ -52,16 +67,21 @@ export function runAction(user: AuthUser, action: string, body: Body, handler: A
     }
 
     // One statement at a time (see loadStateParts). The browser polls every minute and reads far more than it writes: rewriting an unchanged row only adds WAL and dead tuples
+    mark("wallet");
     if (walletSnapshot(player) !== walletAtStart) await saveWallet(tx, player);
+    mark("completions");
     const completeGems = await newCompletionGems(tx, player.id);
+    mark("notifications");
     const notifications = await takeNotifications(tx, player.id);
-    const parts = await loadStateParts(tx, player.id);
+    const parts = await loadStateParts(tx, player.id, mark);
+    mark("images");
     const images = await visibleImages(tx, player.id, revealed);
+    mark("commit");
     if (completeGems > 0) {
       player.gems += completeGems;
       await creditPlayer(tx, player.id, { gems: completeGems });
     }
     const received = notifications.map((n) => renderNotification(n, cards));
     return { ok: true, ...view(player, parts, images), result, completeGems, created, imported, received };
-  });
+  }
 }

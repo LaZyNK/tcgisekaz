@@ -15,9 +15,9 @@ const userOf = (id: string): AuthUser => ({ id, discordId: null, displayName: id
 function setup(valid: Set<string>) {
   let clock = NOW;
   const calls: string[] = [];
-  const authenticate = createAuthenticator(async (jwt) => {
+  const authenticate = createAuthenticator((jwt) => {
     calls.push(jwt);
-    return valid.has(jwt) ? userOf("u:" + jwt.slice(-8)) : null;
+    return Promise.resolve(valid.has(jwt) ? userOf("u:" + jwt.slice(-8)) : null);
   }, () => clock);
   return { authenticate, calls, advance: (ms: number) => { clock += ms; } };
 }

@@ -36,14 +36,19 @@ export interface GameState {
  * What the state is made of besides the player's own row. It only needs the player id, so the pipeline can send these
  * queries in the same batch as other statements (see `composeState` for the rest).
  */
-export async function loadStateParts(db: Db, playerId: string) {
+export async function loadStateParts(db: Db, playerId: string, mark: (stage: string) => void = () => {}) {
   const day = parisDay();
   // One at a time, on purpose: on the hosted runtime a statement sent while the previous one's result (the slabs, tens
   // of kB) was still arriving was never written, and the transaction sat there holding the player's row lock
+  mark("state: collection");
   const collection = await getCollection(db, playerId);
+  mark("state: slabs");
   const slabs = await listOwned(db, playerId);
+  mark("state: plays");
   const plays = await getPlaysOn(db, playerId, day);
+  mark("state: bonuses");
   const bonuses = await getClaimedBonuses(db, playerId);
+  mark("state: cosmetics");
   const cosmetics = await getPlayerCosmetics(db, playerId);
   return { day, collection, slabs, plays, bonuses, cosmetics };
 }

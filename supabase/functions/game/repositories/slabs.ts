@@ -12,11 +12,27 @@ export const toSlab = (r: SlabRow): Slab => ({
 });
 const SELECT = `id, uid, card_id, grade, black_label, centering, corners, edges, surface, quality`;
 
-/** The player's slabs, most recently acquired first. */
+// A page is about 6 kB. On the hosted runtime the request of an account whose slab list was one 25 kB result stalled
+// right after receiving it, every time, with the player's row locked; no result is that large now.
+const SLAB_PAGE = 50;
+
+/** The player's slabs, most recently acquired first, read one small page at a time. */
 export async function listOwned(db: Db, playerId: string, limit = 100_000): Promise<Slab[]> {
-  const rows = await db<SlabRow[]>`
-    select ${db.unsafe(SELECT)} from slabs where owner_id = ${playerId} order by acquired_at desc, id limit ${limit}`;
-  return rows.map(toSlab);
+  const slabs: Slab[] = [];
+  let after: { at: string; id: string } | null = null;
+  while (slabs.length < limit) {
+    const size = Math.min(SLAB_PAGE, limit - slabs.length);
+    // Keyset paging; the timestamp travels as text because a JS Date would cut its microseconds
+    const rows: (SlabRow & { at: string })[] = await db<(SlabRow & { at: string })[]>`
+      select ${db.unsafe(SELECT)}, acquired_at::text as at from slabs
+      where owner_id = ${playerId}
+        ${after ? db`and (acquired_at < ${after.at}::timestamptz or (acquired_at = ${after.at}::timestamptz and id > ${after.id}::uuid))` : db``}
+      order by acquired_at desc, id limit ${size}`;
+    slabs.push(...rows.map(toSlab));
+    if (rows.length < size) break;
+    after = { at: rows[rows.length - 1].at, id: rows[rows.length - 1].id };
+  }
+  return slabs;
 }
 
 export async function findOwnedByUids(db: Db, playerId: string, uids: string[]): Promise<Slab[]> {

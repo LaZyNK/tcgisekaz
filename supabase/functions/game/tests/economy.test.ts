@@ -354,4 +354,18 @@ dbTest("actions declared read-only change nothing in the database", async () => 
   }
 });
 
+dbTest("a large slab collection is read page by page, complete and in order, even when many share a timestamp", async () => {
+  const p = await newPlayer("Pages");
+  // 130 slabs with identical acquisition times: the page boundaries fall inside a run of ties
+  await sql`insert into slabs (uid, card_id, owner_id, grade, black_label, centering, corners, edges, surface, acquired_at)
+    select 'PG-' || ${p.id.slice(0, 8)} || '-' || g, 'T001', ${p.id}, 5, false, 5, 5, 5, 5, '2026-01-01 00:00:00+00' from generate_series(1, 90) g`;
+  await sql`insert into slabs (uid, card_id, owner_id, grade, black_label, centering, corners, edges, surface, acquired_at)
+    select 'PH-' || ${p.id.slice(0, 8)} || '-' || g, 'T002', ${p.id}, 6, false, 6, 6, 6, 6, '2026-02-01 00:00:00+00' from generate_series(1, 40) g`;
+  const expected = (await sql<{ uid: string }[]>`select uid from slabs where owner_id = ${p.id} order by acquired_at desc, id`).map((r) => r.uid);
+  const state = (await act(p, "sync")).state;
+  assertEquals(state.gradedCards.map((s: { uid: string }) => s.uid), expected);
+  assertEquals(expected.length, 130);
+  assertEquals(new Set(expected).size, 130);   // no slab twice, none missing
+});
+
 finishTests();
