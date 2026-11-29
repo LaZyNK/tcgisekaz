@@ -63,6 +63,12 @@ goes from about 16 round trips to 5). They need a direct connection or a session
 transaction-mode pooler (port 6543) cannot keep them. They are off unless the secret `DB_PREPARE=true` is set, and
 refused on port 6543. If requests start failing with `prepared statement ... does not exist`, remove the secret.
 
+Every transaction starts with `SET LOCAL` limits (`TRANSACTION_LIMITS` in `core/db.ts`): 5 s waiting for a lock, 10 s
+idle, 15 s in total. A request whose isolate is killed half-way leaves its connection open with the player's row
+locked, and the server has no timeout of its own (production saw lock waits of minutes): without these, everything that
+touches that player waits behind the orphan. Now the orphan ends itself within 15 s, and a request stuck behind a lock
+answers `busy` after 5 s (the browser retries). `transaction_timeout` needs Postgres 17.
+
 A token the Auth service has validated is trusted for 30 s (`TOKEN_TRUST_MS` in `core/auth.ts`) instead of being
 checked on every request, so a revoked or banned session can keep playing for up to that long.
 

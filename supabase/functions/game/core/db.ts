@@ -47,13 +47,33 @@ function getPool(): Pool {
 }
 
 /**
+ * Bounds every transaction (the server sets none of these). A request that dies half-way, when its isolate is killed,
+ * leaves its connection open with the player's row locked, and until the server notices, every request for that
+ * player waits behind it (minutes were seen in production). The orphan now ends itself within seconds, and a request
+ * stuck behind a lock gives up after `lock_timeout` with a retryable error (see `isBusy`). A legitimate request takes a
+ * fraction of a second; the slowest, a Discord check, waits at most 5 s. Needs Postgres 17 for `transaction_timeout`.
+ * SET LOCAL works behind any pooler, and goes out in the same flight as the first statement of the work.
+ */
+const TRANSACTION_LIMITS = `
+  set local lock_timeout = '5s';
+  set local idle_in_transaction_session_timeout = '10s';
+  set local transaction_timeout = '15s'`;
+
+/** True when a statement gave up waiting for a lock held by another transaction. */
+export const isBusy = (e: unknown): boolean => (e as { code?: string }).code === "55P03";
+
+/**
  * Runs `work` in one transaction. A deadlock can happen when two players act on each other at the same time
  * (trade, market sale): the loser is simply replayed.
  */
 export async function inTransaction<T>(work: (tx: Db) => Promise<T>, attempts = 3): Promise<T> {
   for (let attempt = 1;; attempt++) {
     try {
-      return await getPool().begin((tx) => work(tx)) as T;
+      return await getPool().begin(async (tx) => {
+        const limits = tx.unsafe(TRANSACTION_LIMITS).execute();
+        const [, result] = await Promise.all([limits, work(tx)]);
+        return result;
+      }) as T;
     } catch (e) {
       const code = (e as { code?: string }).code ?? "";
       if (attempt >= attempts || !RETRYABLE.has(code)) throw e;

@@ -2,6 +2,7 @@
 // The browser never writes its progress: it asks for an action, the server applies the rules inside one
 // database transaction and returns the new state. Secret needed for the Discord bonuses: DISCORD_BOT_TOKEN.
 import { authenticate } from "./core/auth.ts";
+import { isBusy } from "./core/db.ts";
 import { GameError } from "./core/errors.ts";
 import { CORS_HEADERS, json } from "./core/http.ts";
 import { runAction } from "./core/pipeline.ts";
@@ -23,6 +24,7 @@ Deno.serve(async (req) => {
     return json(await runAction(user, action, body, handler));
   } catch (e) {
     if (e instanceof GameError) return json({ ok: false, error: e.code, message: e.message });
+    if (isBusy(e)) return json({ ok: false, error: "busy", message: "Ton compte est occupé, réessaie dans un instant." });
     console.error(e);
     return json({ ok: false, error: "server", message: "Erreur serveur, réessaie dans un instant." });
   }
