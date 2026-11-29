@@ -3,7 +3,7 @@
    Ce fichier n'affiche que ce que la fonction "game" renvoie, et chaque action admin_* revérifie le rôle côté serveur :
    masquer l'onglet n'est qu'un confort. */
 
-const ADMIN = { sub: "players", query: "", offset: 0, list: null, sheet: null, cards: null, editing: null };
+const ADMIN = { sub: "players", query: "", offset: 0, list: null, sheet: null, cards: null, editing: null, uploading: false, status: "", imageFor: null };
 
 const adminIsAdmin = () => !!currentUser && state.role === "admin";
 const adminRoot = () => document.getElementById("tab-admin");
@@ -24,7 +24,7 @@ function adminOnState() {
   document.querySelector('.nav-btn[data-tab="admin"]').classList.toggle("hidden", !admin);
   if (admin) return;
   // Rien d'une session admin ne reste (ni en mémoire, ni dans la page) quand le compte n'est plus admin
-  ADMIN.list = null; ADMIN.sheet = null; ADMIN.cards = null; ADMIN.editing = null;
+  ADMIN.list = null; ADMIN.sheet = null; ADMIN.cards = null; ADMIN.editing = null; ADMIN.status = "";
   if (adminRoot().innerHTML) adminRoot().innerHTML = "";
   if (adminRoot().classList.contains("active")) goTab("boosters");
 }
@@ -203,12 +203,13 @@ function adminCardForm() {
         <label>Édition <select id="adm-card-edition">${options(EDITIONS, c.edition, v => v.name)}</select></label>
         <label>Emoji <input id="adm-card-emoji" maxlength="32" value="${esc(c.emoji)}"></label>
         <label>Dégradé <span class="admin-colors"><input type="color" id="adm-card-bg1" value="${color1}"><input type="color" id="adm-card-bg2" value="${color2}"></span></label>
+        <label class="wide">Illustration (facultative) <input type="file" id="adm-card-image" accept="image/*"></label>
         <label class="pf-check wide"><input type="checkbox" id="adm-card-handmade" ${c.handmade ? "checked" : ""} ${c.edition === "E4" ? "" : "disabled"}> Faite main (édition Isekaz seulement)</label>
         <div class="wide">
           <button class="btn-primary" data-adm="save-card">ENREGISTRER</button>
           <button class="btn-secondary" data-adm="cancel-card">ANNULER</button>
         </div>
-        <p class="soc-muted wide">L'emoji et le dégradé sont dessinés tant que la carte n'a pas d'illustration. L'illustration se met en ligne avec le script d'upload (supabase/scripts), pas ici.</p>
+        <p class="soc-muted wide">L'emoji et le dégradé sont dessinés tant que la carte n'a pas d'illustration. L'illustration peut être un WebP, un PNG ou un JPEG : elle est ramenée à un carré de 512 × 512 (un WebP animé de cette taille est gardé tel quel), et les extraits des mini-jeux Pixel et Zoom sont préparés ici, dans ce navigateur (Chrome ou Firefox).</p>
       </div>
     </div>`;
 }
@@ -219,11 +220,12 @@ function drawAdminCards() {
   const rows = ADMIN.cards.map(c => `
     <tr>
       <td>${esc(c.id)}</td>
-      <td><span class="admin-swatch" style="background:${esc(c.bg)}">${esc(c.emoji)}</span></td>
+      <td>${adminSwatch(c)}</td>
       <td>${esc(c.name)}${c.series ? `<small class="admin-sub">${esc(c.series)}${c.handmade ? " · faite main" : ""}</small>` : ""}</td>
       <td>${esc(c.rarity)}</td><td>${esc(c.edition)}</td>
       <td>${c.hasImage ? "✅" : "—"}</td><td>${c.inUse ? "oui" : "non"}</td>
       <td class="admin-actions">
+        <button class="btn-secondary soc-btn" data-adm-card-image="${esc(c.id)}">${c.hasImage ? "Changer l'image" : "Ajouter l'image"}</button>
         <button class="btn-secondary soc-btn" data-adm-card-edit="${esc(c.id)}">Modifier</button>
         <button class="btn-secondary soc-btn" data-adm-card-delete="${esc(c.id)}" ${c.inUse ? `disabled title="Des joueurs la possèdent"` : ""}>Supprimer</button>
       </td>
@@ -232,6 +234,8 @@ function drawAdminCards() {
     <h1 class="section-title">ADMINISTRATION</h1>
     ${adminSubnav()}
     <p class="section-subtitle">Catalogue des ${ADMIN.cards.length} cartes. Les joueurs voient les changements au prochain chargement de leur page (au plus 10 minutes pour une page ouverte).</p>
+    <input type="file" id="adm-image-file" accept="image/*" hidden>
+    <p class="admin-status" id="adm-upload-status" role="status">${esc(ADMIN.status)}</p>
     ${ADMIN.editing ? adminCardForm() : `<p class="admin-add"><button class="btn-primary soc-btn" data-adm="new-card">+ NOUVELLE CARTE</button></p>`}
     <div class="leaderboard-wrap"><table class="leaderboard-table admin-table">
       <thead><tr><th>#</th><th></th><th>Carte</th><th>Rareté</th><th>Édition</th><th>Image</th><th>Possédée</th><th></th></tr></thead>
@@ -242,9 +246,22 @@ function drawAdminCards() {
 function adminCardPreview() {
   const field = id => document.getElementById(id);
   const preview = field("adm-card-preview");
-  if (!preview) return;
+  if (!preview || preview.dataset.image) return;   // a picture was chosen: it stays
   preview.style.background = adminGradient(field("adm-card-bg1").value, field("adm-card-bg2").value);
   preview.textContent = field("adm-card-emoji").value;
+}
+
+function adminCardImagePreview(file) {
+  const preview = document.getElementById("adm-card-preview");
+  if (!preview) return;
+  if (file) {
+    preview.style.background = `center / cover url('${URL.createObjectURL(file)}')`;
+    preview.textContent = "";
+    preview.dataset.image = "1";
+  } else {
+    delete preview.dataset.image;
+    adminCardPreview();
+  }
 }
 
 async function adminSaveCard() {
@@ -257,6 +274,7 @@ async function adminSaveCard() {
     bg: adminGradient(field("adm-card-bg1").value, field("adm-card-bg2").value), handmade: field("adm-card-handmade").checked,
   };
   if (before && before.rarity !== body.rarity && !confirm("Changer la rareté modifie le score et le niveau de tous les joueurs qui possèdent cette carte. Continuer ?")) return;
+  const image = field("adm-card-image").files[0];   // read before the form is drawn again
   const r = await api(isNew ? "admin_catalog_card_create" : "admin_catalog_card_update", body);
   if (!r.ok || !adminIsAdmin()) return;
   ADMIN.cards = r.result.cards;
@@ -265,6 +283,7 @@ async function adminSaveCard() {
   if (!adminIsAdmin()) return;
   drawAdminCards();
   showToast(isNew ? "✅ Carte créée" : "✅ Carte enregistrée");
+  if (image) await adminUploadImage(body.id, image);
 }
 
 async function adminDeleteCard(id) {
@@ -277,6 +296,109 @@ async function adminDeleteCard(id) {
   if (!adminIsAdmin()) return;
   drawAdminCards();
   showToast("✅ Carte supprimée");
+}
+
+/* ---------- Illustration d'une carte ---------- */
+// La fonction ne traite aucune image : ce navigateur ramène l'illustration à 512 x 512, prépare les extraits des mini-jeux, et
+// envoie le tout à Storage avec des adresses signées que la fonction ne donne qu'aux admins. Puis la fonction vérifie que tout est là
+// et fait pointer la carte vers ces fichiers, en une seule fois.
+const ADMIN_UPLOADS_AT_ONCE = 6;
+const ADMIN_PIXEL_STEP = 8;   // a pixel crop is shrunk in two steps, so that each block is an average and not one sample
+const adminSwatch = c => CARD_IMAGES[c.id] && c.hasImage
+  ? `<span class="admin-swatch" style="background-image:url('${esc(CARD_IMAGES[c.id])}')"></span>`
+  : `<span class="admin-swatch" style="background:${esc(c.bg)}">${esc(c.emoji)}</span>`;
+const adminStatus = text => {
+  ADMIN.status = text;
+  const line = document.getElementById("adm-upload-status");
+  if (line) line.textContent = text;
+};
+
+function adminCanvas(width, height) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  const context = canvas.getContext("2d");
+  context.imageSmoothingEnabled = true; context.imageSmoothingQuality = "high";
+  return { canvas, context };
+}
+const adminWebp = (canvas, quality) => new Promise((resolve, reject) => canvas.toBlob(
+  blob => blob && blob.type === "image/webp" ? resolve(blob) : reject(new Error("Ce navigateur ne sait pas produire du WebP : utilise Chrome ou Firefox, ou envoie un WebP de 512 × 512.")),
+  "image/webp", quality));
+
+// The picture to send, and the one the crops are taken from. A 512 x 512 WebP goes as it is (an animated one keeps its animation:
+// the crops come from its first frame); anything else becomes a still square, cropped around the centre.
+async function adminImageSource(file, bitmap, size, maxBytes) {
+  const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const tag = (from, to) => String.fromCharCode(...head.subarray(from, to));
+  if (tag(0, 4) === "RIFF" && tag(8, 12) === "WEBP" && bitmap.width === size && bitmap.height === size) {
+    if (file.size > maxBytes) throw new Error(`Cette image pèse plus de ${maxBytes / 1048576} Mo.`);
+    return { main: file, pixels: bitmap };
+  }
+  const side = Math.min(bitmap.width, bitmap.height);
+  const { canvas, context } = adminCanvas(size, size);
+  context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, size, size);
+  const main = await adminWebp(canvas, 0.92);
+  if (main.size > maxBytes) throw new Error(`Cette image pèse plus de ${maxBytes / 1048576} Mo une fois convertie.`);
+  return { main, pixels: canvas };
+}
+
+// Same crops as the script of supabase/scripts: a few colour blocks (Pixel), or a window at one of the fixed positions (Zoom)
+function adminCropBlob(source, crop, cropSize) {
+  if (crop.mode === "pixel") {
+    const middle = Math.min(source.width, crop.cells * ADMIN_PIXEL_STEP);
+    const step = adminCanvas(middle, middle);
+    step.context.drawImage(source, 0, 0, middle, middle);
+    const { canvas, context } = adminCanvas(crop.cells, crop.cells);
+    context.drawImage(step.canvas, 0, 0, crop.cells, crop.cells);
+    return adminWebp(canvas, 1);   // lossless where the browser can: a few blocks must stay exact
+  }
+  const side = crop.fraction * Math.min(source.width, source.height);
+  const { canvas, context } = adminCanvas(cropSize, cropSize);
+  context.drawImage(source, crop.x * (source.width - side), crop.y * (source.height - side), side, side, 0, 0, cropSize, cropSize);
+  return adminWebp(canvas, 0.8);
+}
+
+async function adminPool(items, limit, work) {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => { while (next < items.length) await work(items[next++]); }));
+}
+
+async function adminUploadImage(cardId, file) {
+  if (ADMIN.uploading) return;
+  ADMIN.uploading = true;
+  try {
+    adminStatus("Lecture de l'image…");
+    const bitmap = await createImageBitmap(file).catch(() => { throw new Error("Image illisible (formats acceptés : WebP, PNG, JPEG)."); });
+    adminStatus("Préparation de l'envoi…");
+    const prepared = await api("admin_card_image_prepare", { cardId });
+    if (!prepared.ok || !adminIsAdmin()) return;
+    const plan = prepared.result;
+    const { main, pixels } = await adminImageSource(file, bitmap, plan.imageSize, 5 * 1048576);
+
+    adminStatus(`Préparation des ${plan.crops.length} extraits des mini-jeux…`);
+    const crops = [];
+    for (const c of plan.crops) crops.push({ ...c, blob: await adminCropBlob(pixels, c.crop, plan.cropSize) });
+
+    const jobs = [{ ...plan.image, blob: main }, ...crops];
+    let sent = 0;
+    await adminPool(jobs, ADMIN_UPLOADS_AT_ONCE, async job => {
+      const { error } = await sb.storage.from(job.bucket).uploadToSignedUrl(job.path, job.token, job.blob, { contentType: "image/webp", cacheControl: "31536000" });
+      if (error) throw new Error("Envoi refusé : " + error.message);
+      adminStatus(`Envoi des fichiers… ${++sent}/${jobs.length}`);
+    });
+
+    adminStatus("Enregistrement…");
+    const done = await api("admin_card_image_commit", { cardId, image: plan.image.path, crops: plan.crops.map(c => ({ variant: c.variant, path: c.path })) });
+    if (!done.ok || !adminIsAdmin()) return;
+    ADMIN.cards = done.result.cards;
+    showToast("✅ Illustration en ligne");
+  } catch (e) {
+    console.error(e);
+    showToast("❌ " + (e.message || "Envoi impossible"));
+  } finally {
+    ADMIN.uploading = false;
+    ADMIN.status = "";
+    if (adminIsAdmin() && ADMIN.sub === "cards" && ADMIN.cards) drawAdminCards();
+  }
 }
 
 /* ---------- Actions ---------- */
@@ -312,6 +434,8 @@ adminRoot().addEventListener("click", async e => {
   const t = e.target.closest("button");
   if (!t) return;
   const field = id => document.getElementById(id);
+  const cardAction = t.dataset.admCardEdit || t.dataset.admCardDelete || t.dataset.admCardImage || ["new-card", "save-card", "cancel-card"].includes(t.dataset.adm);
+  if (ADMIN.uploading && cardAction) { showToast("Un envoi est en cours."); return; }
 
   if (t.dataset.admSub) { ADMIN.sub = t.dataset.admSub; ADMIN.editing = null; if (ADMIN.sub === "players") ADMIN.sheet = null; renderAdmin(); return; }
 
@@ -323,6 +447,14 @@ adminRoot().addEventListener("click", async e => {
   if (t.dataset.adm === "new-card") { ADMIN.editing = "new"; drawAdminCards(); return; }
   if (t.dataset.adm === "cancel-card") { ADMIN.editing = null; drawAdminCards(); return; }
   if (t.dataset.adm === "save-card") { adminSaveCard(); return; }
+  if (t.dataset.admCardImage) {
+    if (ADMIN.uploading) { showToast("Un envoi est déjà en cours."); return; }
+    ADMIN.imageFor = t.dataset.admCardImage;
+    const input = field("adm-image-file");
+    input.value = "";
+    input.click();
+    return;
+  }
   if (t.dataset.admCardEdit) { ADMIN.editing = t.dataset.admCardEdit; drawAdminCards(); return; }
   if (t.dataset.admCardDelete) { adminDeleteCard(t.dataset.admCardDelete); return; }
 
@@ -353,6 +485,12 @@ adminRoot().addEventListener("keydown", e => {
 
 adminRoot().addEventListener("input", e => { if (/^adm-card-(emoji|bg[12])$/.test(e.target.id)) adminCardPreview(); });
 adminRoot().addEventListener("change", e => {
+  if (e.target.id === "adm-image-file") {
+    const file = e.target.files[0];
+    if (file && ADMIN.imageFor) adminUploadImage(ADMIN.imageFor, file);
+    return;
+  }
+  if (e.target.id === "adm-card-image") { adminCardImagePreview(e.target.files[0]); return; }
   if (e.target.id !== "adm-card-edition") return;
   const handmade = document.getElementById("adm-card-handmade");   // only the Isekaz edition has handmade cards
   const isekaz = e.target.value === "E4";

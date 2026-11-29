@@ -1340,3 +1340,5 @@ body[data-back=gold] .flip-back { filter: sepia(1) saturate(2.4) brightness(1.15
 .admin-form .admin-colors input[type=color] { padding: 0; width: 3.4rem; height: 2.4rem; cursor: pointer; }
 .admin-form select { max-width: 100%; }
 .admin-badge.muted { background: #3f3f46; color: var(--text-muted); }
+.admin-status { text-align: center; min-height: 1.4rem; margin: 0 0 .6rem; color: var(--gold-hi); }
+.admin-swatch { background-size: cover; background-position: center; }
