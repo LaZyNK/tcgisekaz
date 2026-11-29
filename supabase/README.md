@@ -160,7 +160,9 @@ Every write returns the player's sheet as it is afterwards. Things to know:
   The id is three digits (a banner names the card it shows by its id), the series follows from the edition (Isekaz is
   E4) and only E4 has handmade cards. A new edition needs pack art in the browser, so it is not something to create here.
 - Changing a card takes effect for the rules after the 60 s cache of the catalog (at once in the instance that served the
-  admin), and for the browser at its next load of the page. Changing a rarity changes every owner's score and level,
+  admin), and for the browser at its next load of the page. The cache is dropped before the transaction commits, so a
+  request in the same instance can still re-cache the old catalog, and another instance can keep dealing a card that was
+  just deleted: that pack opening fails with a server error (the foreign key on `player_cards`) and the player retries. Changing a rarity changes every owner's score and level,
   which are computed from the inventory. A card somebody holds, trades or lists cannot be deleted.
 - Each write is logged (`{"event":"admin_action","admin":<id>,"action":...,"body":...}`, in the function's logs) with the
   admin who made it. There is no audit table.
