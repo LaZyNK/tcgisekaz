@@ -1282,6 +1282,45 @@ loginBtn.addEventListener("click", async () => {
   });
 });
 
+/* --- LOADER : un compte connecté ne doit jamais voir (ni utiliser) un site vide pendant que sa sauvegarde arrive --- */
+const dataLoader = document.getElementById("data-loader");
+const BLOCKED_WHILE_LOADING = ".navbar, main, .site-footer";
+const AUTH_WAIT_MS = 20000;   // if no sign-in answer ever comes (offline), do not block the site forever
+let dataLoaderState = "off";   // "off" | "loading" | "failed"
+const LOADER_TEXT = {
+  loading: ["CHARGEMENT DE TA SAUVEGARDE…", "Tes cartes et ta progression sont en cours de récupération. Elles ne sont pas perdues : ne ferme pas la page."],
+  failed: ["IMPOSSIBLE DE CHARGER TA SAUVEGARDE", "Ta progression n'est pas perdue : elle est enregistrée en ligne. Vérifie ta connexion puis réessaie."],
+};
+function setDataLoading(next) {
+  dataLoaderState = next;
+  const busy = next !== "off";
+  if (busy) {
+    document.getElementById("data-loader-title").textContent = LOADER_TEXT[next][0];
+    document.getElementById("data-loader-text").textContent = LOADER_TEXT[next][1];
+  }
+  dataLoader.classList.toggle("hidden", !busy);
+  dataLoader.classList.toggle("failed", next === "failed");
+  document.getElementById("data-loader-actions").classList.toggle("hidden", next !== "failed");
+  // inert: nothing underneath can be clicked, tabbed to or read out while the save is not there
+  document.querySelectorAll(BLOCKED_WHILE_LOADING).forEach(el => { el.inert = busy; });
+}
+document.getElementById("data-loader-retry").addEventListener("click", () => syncFromCloud());
+document.getElementById("data-loader-logout").addEventListener("click", () => sb.auth.signOut());
+// Shown from the very first paint when a session is stored (or an OAuth return is being processed): before the sign-in
+// answer arrives the page would otherwise show a new guest's 600 coins, which looks like lost data.
+function mightBeSignedIn() {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      if (/^sb-.+-auth-token$/.test(localStorage.key(i))) return true;
+    }
+  } catch (_) {}
+  return /[?&#](code|access_token)=/.test(location.search + location.hash);
+}
+if (mightBeSignedIn()) {
+  setDataLoading("loading");
+  setTimeout(() => { if (!currentUser && dataLoaderState === "loading") setDataLoading("off"); }, AUTH_WAIT_MS);
+}
+
 let syncing = false;
 const SYNC_RETRY_DELAYS_MS = [1500, 4000, 10000, 30000];   // 5 attempts over about 45 s
 // Id of the account whose server state this browser already holds. Only then is the local state not sent again:
@@ -1291,6 +1330,7 @@ const syncedBefore = userId => { try { return localStorage.getItem(SYNCED_KEY) =
 async function syncFromCloud() {
   if (!currentUser || syncedFor === currentUser.id || syncing) return;
   syncing = true;
+  setDataLoading("loading");
   const userId = currentUser.id;
   lastServerState = null;   // the first sync always redraws, whatever was shown before
   // Le serveur crée la sauvegarde (en important, plafonnée, la progression d'invité) ou renvoie l'existante.
@@ -1308,9 +1348,11 @@ async function syncFromCloud() {
   syncing = false;
   if (!currentUser || currentUser.id !== userId) return;   // signed out (or switched) while waiting
   if (!r.ok) {
+    setDataLoading("failed");   // stays blocked: the site must not be used as an empty account
     showToast("❌ Impossible de synchroniser ta sauvegarde.");
     return;
   }
+  setDataLoading("off");
   syncedFor = userId;
   try { localStorage.setItem(SYNCED_KEY, userId); } catch (_) {}
   if (typeof socialAfterSync === "function") socialAfterSync(r);
@@ -1323,7 +1365,7 @@ async function syncFromCloud() {
 sb.auth.onAuthStateChange((event, session) => {
   currentUser = session?.user ?? null;
   updateAuthUI();
-  if (!currentUser) syncedFor = null;
+  if (!currentUser) { syncedFor = null; setDataLoading("off"); }   // no session: nothing to wait for
   if (event === "SIGNED_OUT") {
     // La progression reste dans le compte en ligne ; on repart d'un mode invité tout neuf
     state = newGuestState(); clockSkew = 0; lastServerState = null;

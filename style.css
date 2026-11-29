@@ -1262,3 +1262,45 @@ body[data-back=gold] .flip-back { filter: sepia(1) saturate(2.4) brightness(1.15
 .zoom-body { zoom: 1.9; margin: auto; }
 .zoom-body .slab-wrapper { width: 250px; cursor: default; } .zoom-body .tcg-card { width: 230px; cursor: default; } .zoom-body .slab-wrapper .tcg-card { width: 100%; }
 @media (max-width: 700px) { .zoom-body { zoom: 1.35; } }
+
+/* =====================================================================
+   CHARGEMENT DE LA SAUVEGARDE (au-dessus des fenêtres, sous les notifications)
+   ===================================================================== */
+.data-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 190;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background: rgba(6, 6, 8, 0.94);
+  backdrop-filter: blur(6px);
+}
+.data-loader-box {
+  max-width: 440px;
+  text-align: center;
+  padding: 2rem 1.6rem;
+  background: var(--panel);
+  border: 1px solid var(--gold-line);
+  border-radius: 14px;
+  box-shadow: 0 0 40px rgba(180, 22, 27, 0.35);
+}
+.data-loader-box h2 { font-family: var(--font-display); font-weight: 600; letter-spacing: 0.06em; margin: 1.2rem 0 0.5rem; color: var(--gold-hi); }
+.data-loader-box p { color: var(--text-muted); }
+.data-loader-spinner {
+  width: 54px;
+  height: 54px;
+  margin: 0 auto;
+  border-radius: 50%;
+  border: 4px solid var(--border-subtle);
+  border-top-color: var(--gold-hi);
+  animation: dataLoaderSpin 0.9s linear infinite;
+}
+@keyframes dataLoaderSpin { to { transform: rotate(360deg); } }
+.data-loader.failed .data-loader-spinner { animation: none; border-color: var(--crimson); }
+.data-loader.failed .data-loader-box h2 { color: var(--ember); }
+.data-loader-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.8rem; margin-top: 1.4rem; }
+@media (prefers-reduced-motion: reduce) {
+  .data-loader-spinner { animation: none; border-top-color: var(--gold-hi); border-right-color: var(--gold-hi); }
+}
+

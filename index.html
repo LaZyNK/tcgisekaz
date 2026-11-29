@@ -220,6 +220,19 @@
     </div>
   </div>
 
+  <!-- CHARGEMENT DE LA SAUVEGARDE : bloque le site tant que les données d'un compte connecté ne sont pas arrivées -->
+  <div id="data-loader" class="data-loader hidden" role="alert" aria-live="assertive">
+    <div class="data-loader-box">
+      <div class="data-loader-spinner" aria-hidden="true"></div>
+      <h2 id="data-loader-title">CHARGEMENT DE TA SAUVEGARDE…</h2>
+      <p id="data-loader-text">Tes cartes et ta progression sont en cours de récupération. Elles ne sont pas perdues : ne ferme pas la page.</p>
+      <div id="data-loader-actions" class="data-loader-actions hidden">
+        <button id="data-loader-retry" class="btn-primary">RÉESSAYER</button>
+        <button id="data-loader-logout" class="btn-secondary">SE DÉCONNECTER</button>
+      </div>
+    </div>
+  </div>
+
   <!-- TOAST DE NOTIFICATION -->
   <div id="toast" class="toast hidden"></div>
 
