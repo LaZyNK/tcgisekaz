@@ -20,7 +20,9 @@ const EDITIONS = {
 const CARD_IMAGES = {};
 const cardImage = card => CARD_IMAGES[card.id] || null;
 
-// Catalogue des cartes (sans illustration : voir CARD_IMAGES)
+// Catalogue des cartes (sans illustration : voir CARD_IMAGES).
+// Ce n'est qu'une copie : le catalogue vient de la base (loadCatalog dans app.js) et remplace celui-ci dès qu'il arrive.
+// Elle sert à afficher le site tout de suite, et si cette requête échoue ; elle n'a pas à suivre les changements faits dans l'administration.
 const CARD_DATABASE = [
   // ===== ÉDITION 1 — ORIGINS (fantasy & forêts) =====
   { id: "001", name: "Louveteau Astral", rarity: "C", emoji: "🐺", bg: "linear-gradient(135deg, #1e293b, #334155)", edition: "E1" },

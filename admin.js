@@ -1,15 +1,17 @@
-/* TCG Isekaz — section d'administration : joueurs (compte, cartes, cartes gradées, cosmétiques).
+/* TCG Isekaz — section d'administration : joueurs (compte, cartes, cartes gradées, cosmétiques) et catalogue des cartes.
    Réservée aux comptes dont le rôle est « admin » : la colonne players.role ne se modifie que depuis le dashboard Supabase.
    Ce fichier n'affiche que ce que la fonction "game" renvoie, et chaque action admin_* revérifie le rôle côté serveur :
    masquer l'onglet n'est qu'un confort. */
 
-const ADMIN = { query: "", offset: 0, list: null, sheet: null };
+const ADMIN = { sub: "players", query: "", offset: 0, list: null, sheet: null, cards: null, editing: null };
 
 const adminIsAdmin = () => !!currentUser && state.role === "admin";
 const adminRoot = () => document.getElementById("tab-admin");
 const adminDate = iso => (iso ? new Date(iso).toLocaleDateString("fr-FR") : "—");
 const adminCardName = id => { const c = cardOf(id); return c ? `${c.id} · ${c.name}` : id; };
 const adminCosmeticName = c => c.label || ((COSM[c.slot] || []).find(([id]) => id === c.id) || [])[1] || c.id;
+const adminSubnav = () => `<div class="soc-subnav">${[["players", "Joueurs"], ["cards", "Cartes"]].map(([sub, label]) =>
+  `<button class="soc-pill ${ADMIN.sub === sub ? "active" : ""}" data-adm-sub="${sub}">${label}</button>`).join("")}</div>`;
 const ADMIN_STATS = {
   packsOpened: "Boosters ouverts", cardsGraded: "Cartes gradées", gamesWon: "Jeux gagnés", cardsRecycled: "Recyclées",
   discoveries: "Découvertes", tradesCompleted: "Échanges", sales: "Ventes", purchases: "Achats",
@@ -21,7 +23,7 @@ function adminOnState() {
   document.querySelector('.nav-btn[data-tab="admin"]').classList.toggle("hidden", !admin);
   if (admin) return;
   // Rien d'une session admin ne reste (ni en mémoire, ni dans la page) quand le compte n'est plus admin
-  ADMIN.list = null; ADMIN.sheet = null;
+  ADMIN.list = null; ADMIN.sheet = null; ADMIN.cards = null; ADMIN.editing = null;
   if (adminRoot().innerHTML) adminRoot().innerHTML = "";
   if (adminRoot().classList.contains("active")) goTab("boosters");
 }
@@ -32,6 +34,7 @@ function adminTabShown(tab) {
 async function renderAdmin() {
   if (!adminIsAdmin()) return;
   if (!adminRoot().innerHTML) adminRoot().innerHTML = `<h1 class="section-title">ADMINISTRATION</h1><p class="placeholder-text">Chargement…</p>`;
+  if (ADMIN.sub === "cards") { await loadAdminCards(); return; }
   // The open sheet is fetched again: the player may have played meanwhile
   if (ADMIN.sheet && (await openAdminPlayer(ADMIN.sheet.player.id))) return;
   if (!adminIsAdmin()) return;
@@ -58,6 +61,7 @@ function drawAdminList() {
     </tr>`).join("");
   adminRoot().innerHTML = `
     <h1 class="section-title">ADMINISTRATION</h1>
+    ${adminSubnav()}
     <p class="section-subtitle">Joueurs, du plus récent au plus ancien. Cherche par pseudo (une partie suffit), identifiant Discord ou identifiant de joueur.</p>
     <div class="admin-search">
       <input id="adm-query" type="search" maxlength="100" value="${esc(ADMIN.query)}" placeholder="Pseudo, id Discord ou id joueur">
@@ -118,6 +122,7 @@ function drawAdminSheet() {
 
   adminRoot().innerHTML = `
     <h1 class="section-title">ADMINISTRATION</h1>
+    ${adminSubnav()}
     <p><button class="btn-secondary soc-btn" data-adm="back">← Joueurs</button></p>
     <div class="admin-panel">
       <div class="admin-head">
@@ -166,6 +171,109 @@ function drawAdminSheet() {
     </div>`;
 }
 
+/* ---------- Catalogue des cartes ---------- */
+async function loadAdminCards() {
+  const r = await api("admin_catalog");
+  if (!adminIsAdmin()) return;   // signed out while waiting
+  if (!r.ok) { adminRoot().innerHTML = `<h1 class="section-title">ADMINISTRATION</h1>${adminSubnav()}<p class="placeholder-text">❌ Impossible de charger le catalogue.</p>`; return; }
+  ADMIN.cards = r.result.cards;
+  drawAdminCards();
+}
+
+const adminNextCardId = () => String(Math.max(0, ...ADMIN.cards.map(c => Number(c.id) || 0)) + 1).padStart(3, "0");
+const adminGradient = (a, b) => `linear-gradient(135deg, ${a}, ${b})`;
+const ADMIN_NEW_CARD = { name: "", rarity: "C", edition: "E1", handmade: false, emoji: "🃏", bg: adminGradient("#1e293b", "#334155") };
+
+function adminCardForm() {
+  const isNew = ADMIN.editing === "new";
+  const c = isNew ? { ...ADMIN_NEW_CARD, id: adminNextCardId() } : ADMIN.cards.find(x => x.id === ADMIN.editing);
+  const [color1, color2] = c.bg.match(/#[0-9a-f]{6}/gi);
+  const options = (list, selected, label) => Object.entries(list).map(([key, v]) =>
+    `<option value="${esc(key)}" ${key === selected ? "selected" : ""}>${esc(label(v))} (${esc(key)})</option>`).join("");
+  return `
+    <div class="admin-card-form" id="adm-card-form">
+      <div class="admin-card-preview" id="adm-card-preview" style="background:${esc(c.bg)}">${esc(c.emoji)}</div>
+      <div class="admin-form">
+        <label>Identifiant <input id="adm-card-id" maxlength="3" value="${esc(c.id)}" ${isNew ? "" : "readonly"}></label>
+        <label>Nom <input id="adm-card-name" maxlength="60" value="${esc(c.name)}"></label>
+        <label>Rareté <select id="adm-card-rarity">${options(RARITY_CONFIG, c.rarity, v => v.label)}</select></label>
+        <label>Édition <select id="adm-card-edition">${options(EDITIONS, c.edition, v => v.name)}</select></label>
+        <label>Emoji <input id="adm-card-emoji" maxlength="32" value="${esc(c.emoji)}"></label>
+        <label>Dégradé <span class="admin-colors"><input type="color" id="adm-card-bg1" value="${color1}"><input type="color" id="adm-card-bg2" value="${color2}"></span></label>
+        <label class="pf-check wide"><input type="checkbox" id="adm-card-handmade" ${c.handmade ? "checked" : ""} ${c.edition === "E4" ? "" : "disabled"}> Faite main (édition Isekaz seulement)</label>
+        <div class="wide">
+          <button class="btn-primary" data-adm="save-card">ENREGISTRER</button>
+          <button class="btn-secondary" data-adm="cancel-card">ANNULER</button>
+        </div>
+        <p class="soc-muted wide">L'emoji et le dégradé sont dessinés tant que la carte n'a pas d'illustration. L'illustration se met en ligne avec le script d'upload (supabase/scripts), pas ici.</p>
+      </div>
+    </div>`;
+}
+
+function drawAdminCards() {
+  const rows = ADMIN.cards.map(c => `
+    <tr>
+      <td>${esc(c.id)}</td>
+      <td><span class="admin-swatch" style="background:${esc(c.bg)}">${esc(c.emoji)}</span></td>
+      <td>${esc(c.name)}${c.series ? `<small class="admin-sub">${esc(c.series)}${c.handmade ? " · faite main" : ""}</small>` : ""}</td>
+      <td>${esc(c.rarity)}</td><td>${esc(c.edition)}</td>
+      <td>${c.hasImage ? "✅" : "—"}</td><td>${c.inUse ? "oui" : "non"}</td>
+      <td class="admin-actions">
+        <button class="btn-secondary soc-btn" data-adm-card-edit="${esc(c.id)}">Modifier</button>
+        <button class="btn-secondary soc-btn" data-adm-card-delete="${esc(c.id)}" ${c.inUse ? `disabled title="Des joueurs la possèdent"` : ""}>Supprimer</button>
+      </td>
+    </tr>`).join("");
+  adminRoot().innerHTML = `
+    <h1 class="section-title">ADMINISTRATION</h1>
+    ${adminSubnav()}
+    <p class="section-subtitle">Catalogue des ${ADMIN.cards.length} cartes. Les joueurs voient les changements au prochain chargement de leur page (au plus 10 minutes pour une page ouverte).</p>
+    ${ADMIN.editing ? adminCardForm() : `<p class="admin-add"><button class="btn-primary soc-btn" data-adm="new-card">+ NOUVELLE CARTE</button></p>`}
+    <div class="leaderboard-wrap"><table class="leaderboard-table admin-table">
+      <thead><tr><th>#</th><th></th><th>Carte</th><th>Rareté</th><th>Édition</th><th>Image</th><th>Possédée</th><th></th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`;
+  if (ADMIN.editing) document.getElementById("adm-card-form").scrollIntoView({ block: "center" });
+}
+
+function adminCardPreview() {
+  const field = id => document.getElementById(id);
+  const preview = field("adm-card-preview");
+  if (!preview) return;
+  preview.style.background = adminGradient(field("adm-card-bg1").value, field("adm-card-bg2").value);
+  preview.textContent = field("adm-card-emoji").value;
+}
+
+async function adminSaveCard() {
+  const field = id => document.getElementById(id);
+  const isNew = ADMIN.editing === "new";
+  const before = isNew ? null : ADMIN.cards.find(c => c.id === ADMIN.editing);
+  const body = {
+    id: field("adm-card-id").value.trim(), name: field("adm-card-name").value, rarity: field("adm-card-rarity").value,
+    edition: field("adm-card-edition").value, emoji: field("adm-card-emoji").value,
+    bg: adminGradient(field("adm-card-bg1").value, field("adm-card-bg2").value), handmade: field("adm-card-handmade").checked,
+  };
+  if (before && before.rarity !== body.rarity && !confirm("Changer la rareté modifie le score et le niveau de tous les joueurs qui possèdent cette carte. Continuer ?")) return;
+  const r = await api(isNew ? "admin_catalog_card_create" : "admin_catalog_card_update", body);
+  if (!r.ok || !adminIsAdmin()) return;
+  ADMIN.cards = r.result.cards;
+  ADMIN.editing = null;
+  await loadCatalog();   // this page follows at once
+  if (!adminIsAdmin()) return;
+  drawAdminCards();
+  showToast(isNew ? "✅ Carte créée" : "✅ Carte enregistrée");
+}
+
+async function adminDeleteCard(id) {
+  const card = ADMIN.cards.find(c => c.id === id);
+  if (!confirm(`Supprimer la carte ${card.id} · ${card.name} ? Son fichier d'illustration éventuel reste dans le stockage.`)) return;
+  const r = await api("admin_catalog_card_delete", { id });
+  if (!r.ok || !adminIsAdmin()) return;
+  ADMIN.cards = r.result.cards;
+  await loadCatalog();
+  if (!adminIsAdmin()) return;
+  drawAdminCards();
+  showToast("✅ Carte supprimée");
+}
+
 /* ---------- Actions ---------- */
 // Sends only what changed: a stale value (coins the player earned since the sheet was opened) is never written back
 async function adminSavePlayer() {
@@ -199,11 +307,18 @@ adminRoot().addEventListener("click", async e => {
   if (!t) return;
   const field = id => document.getElementById(id);
 
+  if (t.dataset.admSub) { ADMIN.sub = t.dataset.admSub; ADMIN.editing = null; if (ADMIN.sub === "players") ADMIN.sheet = null; renderAdmin(); return; }
+
   if (t.dataset.adm === "search") { ADMIN.query = field("adm-query").value.trim(); ADMIN.offset = 0; loadAdminList(); return; }
   if (t.dataset.adm === "prev") { ADMIN.offset = Math.max(0, ADMIN.offset - ADMIN.list.pageSize); loadAdminList(); return; }
   if (t.dataset.adm === "next") { ADMIN.offset += ADMIN.list.pageSize; loadAdminList(); return; }
   if (t.dataset.adm === "back") { ADMIN.sheet = null; loadAdminList(); return; }
   if (t.dataset.adm === "save") { adminSavePlayer(); return; }
+  if (t.dataset.adm === "new-card") { ADMIN.editing = "new"; drawAdminCards(); return; }
+  if (t.dataset.adm === "cancel-card") { ADMIN.editing = null; drawAdminCards(); return; }
+  if (t.dataset.adm === "save-card") { adminSaveCard(); return; }
+  if (t.dataset.admCardEdit) { ADMIN.editing = t.dataset.admCardEdit; drawAdminCards(); return; }
+  if (t.dataset.admCardDelete) { adminDeleteCard(t.dataset.admCardDelete); return; }
 
   if (t.dataset.admCard) {
     const give = t.dataset.admCard === "give";
@@ -228,4 +343,13 @@ adminRoot().addEventListener("click", async e => {
 
 adminRoot().addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.id === "adm-query") adminRoot().querySelector('[data-adm="search"]').click();
+});
+
+adminRoot().addEventListener("input", e => { if (/^adm-card-(emoji|bg[12])$/.test(e.target.id)) adminCardPreview(); });
+adminRoot().addEventListener("change", e => {
+  if (e.target.id !== "adm-card-edition") return;
+  const handmade = document.getElementById("adm-card-handmade");   // only the Isekaz edition has handmade cards
+  const isekaz = e.target.value === "E4";
+  handmade.disabled = !isekaz;
+  if (!isekaz) handmade.checked = false;
 });

@@ -59,6 +59,7 @@ function api(action, params = {}, opts = {}) {
         if (!opts.silent) showToast("❌ Serveur indisponible, réessaie dans un instant.");
         return { ok: false, error: "network" };
       }
+      if (data.state && !knowsCards(data.state)) await loadCatalog();   // a card created since this page loaded
       applyServer(data);
       if (!data.ok && data.message && !opts.silent) showToast("❌ " + data.message);
       return data;
@@ -125,6 +126,24 @@ const SLAB_DISPLAY_LIMIT = 60; // nombre de cartes gradées affichées dans la v
 // Valeur de recyclage d'une carte gradée = coût de gradation de sa rareté × ce coefficient (selon la note)
 const GRADE_RECYCLE_FACTOR = { 1: 0.15, 2: 0.2, 3: 0.25, 4: 0.3, 5: 0.35, 6: 0.4, 7: 0.45, 8: 0.5, 9: 0.6, 9.5: 0.7, 10: 0.9 };
 
+/* --- CATALOGUE : les cartes viennent de la base (vue card_catalog, voir loadCatalog) ; cards.js n'est que la copie affichée tant que la requête n'a pas abouti --- */
+const CATALOG_KEY = "tcg_catalog_v1";
+// Les noms, emojis et dégradés finissent dans du HTML : tout ce qui ressemble à du balisage est refusé (le serveur le refuse déjà)
+const SAFE_CARD_TEXT = /^[^<>"`\\]*$/;
+const SAFE_CARD_BG = /^linear-gradient\(135deg, #[0-9a-f]{6}, #[0-9a-f]{6}\)$/i;
+const isSafeCard = c => !!c && /^\d{3}$/.test(c.id) && !!RARITY_CONFIG[c.rarity] && !!EDITIONS[c.edition]
+  && SAFE_CARD_TEXT.test(c.name) && SAFE_CARD_TEXT.test(c.emoji) && SAFE_CARD_BG.test(c.bg);
+const cardFromRow = c => ({
+  id: c.id, name: c.name, rarity: c.rarity, emoji: c.emoji, bg: c.bg, edition: c.edition,
+  ...(c.series ? { series: c.series } : {}), ...(c.handmade ? { handmade: true } : {}),
+});
+// Le dernier catalogue reçu remplace la copie de cards.js dès le départ : une sauvegarde faite depuis peut contenir une carte créée
+// après l'écriture de cards.js, et la page ne doit pas échouer à l'afficher
+try {
+  const received = JSON.parse(localStorage.getItem(CATALOG_KEY) || "null");
+  if (Array.isArray(received) && received.length && received.every(isSafeCard)) CARD_DATABASE.splice(0, CARD_DATABASE.length, ...received);
+} catch (_) {}
+
 const CARD_BY_ID = Object.fromEntries(CARD_DATABASE.map(c => [c.id, c]));
 
 // Fiche carte (agrandissement) : carte ouverte et version affichée
@@ -158,6 +177,9 @@ function migrateState(s) {
   s.gradedCards.forEach(g => {
     if (!GRADES.includes(g.grade)) g.grade = Math.max(1, Math.floor(g.grade));
   });
+  // Une carte que le catalogue ne connaît pas (supprimée depuis, ou catalogue pas encore reçu) ne peut pas être dessinée
+  for (const id of Object.keys(s.collection)) if (!CARD_BY_ID[id]) delete s.collection[id];
+  s.gradedCards = s.gradedCards.filter(g => CARD_BY_ID[g.cardId]);
   return s;
 }
 
@@ -1262,6 +1284,35 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 let currentUser = null;
 let syncedFor = null;   // id de l'utilisateur dont la synchro initiale est faite
 
+/* --- Chargement du catalogue --- */
+const CATALOG_REFRESH_MS = 10 * 60 * 1000;   // une page ouverte voit les changements d'un admin dans ce délai
+const CATALOG_WAIT_MS = 4000;                // la première synchro n'attend pas le catalogue plus longtemps
+// Every card of a state is known: drawing it would otherwise fail on a card created after the page loaded
+const holdsOnly = (s, known) => Object.keys(s.collection || {}).every(known) && (s.gradedCards || []).every(g => known(g.cardId));
+const knowsCards = s => holdsOnly(s, id => !!CARD_BY_ID[id]);
+async function loadCatalog() {
+  try {
+    const { data, error } = await sb.from("card_catalog").select("*").order("id");
+    const cards = error || !Array.isArray(data) ? [] : data.filter(isSafeCard).map(cardFromRow);
+    if (!cards.length) return false;   // keeps the catalog already shown
+    if (JSON.stringify(cards) !== JSON.stringify(CARD_DATABASE)) {
+      CARD_DATABASE.splice(0, CARD_DATABASE.length, ...cards);
+      for (const id of Object.keys(CARD_BY_ID)) delete CARD_BY_ID[id];
+      for (const c of cards) CARD_BY_ID[c.id] = c;
+      migrateState(state);       // forgets the cards that are gone (a guest's save may hold one)
+      lastServerState = null;    // the next answer of the server is applied again: it may hold cards that were not known until now
+      updateUI();
+    }
+    try { localStorage.setItem(CATALOG_KEY, JSON.stringify(cards)); } catch (_) {}
+    return true;
+  } catch (e) {
+    console.error(e);
+    return false;
+  }
+}
+const catalogLoading = loadCatalog();
+setInterval(loadCatalog, CATALOG_REFRESH_MS);
+
 const loginBtn = document.getElementById("btn-login");
 
 function updateAuthUI() {
@@ -1334,6 +1385,8 @@ async function syncFromCloud() {
   syncing = true;
   setDataLoading("loading");
   const userId = currentUser.id;
+  // A state can hold cards created since cards.js was written: draw it with the catalog, not before (but never wait long)
+  await Promise.race([catalogLoading, new Promise(resolve => setTimeout(resolve, CATALOG_WAIT_MS))]);
   lastServerState = null;   // the first sync always redraws, whatever was shown before
   // Le serveur crée la sauvegarde (en important, plafonnée, la progression d'invité) ou renvoie l'existante.
   // One request does it all: account, login bonus, and the data behind the quest and trade badges.
