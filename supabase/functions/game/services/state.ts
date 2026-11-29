@@ -38,10 +38,13 @@ export interface GameState {
  */
 export async function loadStateParts(db: Db, playerId: string) {
   const day = parisDay();
-  const [collection, slabs, plays, bonuses, cosmetics] = await Promise.all([
-    getCollection(db, playerId), listOwned(db, playerId), getPlaysOn(db, playerId, day),
-    getClaimedBonuses(db, playerId), getPlayerCosmetics(db, playerId),
-  ]);
+  // One at a time, on purpose: on the hosted runtime a statement sent while the previous one's result (the slabs, tens
+  // of kB) was still arriving was never written, and the transaction sat there holding the player's row lock
+  const collection = await getCollection(db, playerId);
+  const slabs = await listOwned(db, playerId);
+  const plays = await getPlaysOn(db, playerId, day);
+  const bonuses = await getClaimedBonuses(db, playerId);
+  const cosmetics = await getPlayerCosmetics(db, playerId);
   return { day, collection, slabs, plays, bonuses, cosmetics };
 }
 

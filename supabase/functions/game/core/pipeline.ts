@@ -51,16 +51,12 @@ export function runAction(user: AuthUser, action: string, body: Body, handler: A
       return { ok: false, error: e.code, message: e.message, ...await snapshot(tx, player) };
     }
 
-    // None of these statements needs another one's result, so they are sent together: a batch costs a couple of
-    // round trips where one statement after the other would cost that many each, and that is most of what a request waits for
-    const [completeGems, notifications, parts, images] = await Promise.all([
-      newCompletionGems(tx, player.id),
-      takeNotifications(tx, player.id),
-      loadStateParts(tx, player.id),
-      visibleImages(tx, player.id, revealed),
-      // The browser polls every minute and reads far more than it writes: rewriting an unchanged row only adds WAL and dead tuples
-      walletSnapshot(player) !== walletAtStart ? saveWallet(tx, player) : undefined,
-    ]);
+    // One statement at a time (see loadStateParts). The browser polls every minute and reads far more than it writes: rewriting an unchanged row only adds WAL and dead tuples
+    if (walletSnapshot(player) !== walletAtStart) await saveWallet(tx, player);
+    const completeGems = await newCompletionGems(tx, player.id);
+    const notifications = await takeNotifications(tx, player.id);
+    const parts = await loadStateParts(tx, player.id);
+    const images = await visibleImages(tx, player.id, revealed);
     if (completeGems > 0) {
       player.gems += completeGems;
       await creditPlayer(tx, player.id, { gems: completeGems });
