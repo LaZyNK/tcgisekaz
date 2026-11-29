@@ -53,7 +53,13 @@ export const tradesList: ActionHandler = async ({ db, player, reveal }) => {
     }
   }
 
-  const items = await getTradeItemsViews(db, trades.map((t) => t.id));
+  const newestFirst = (a: typeof trades[number], b: typeof trades[number]) => b.createdAt.getTime() - a.createdAt.getTime();
+  const incoming = trades.filter((t) => t.recipientId === player.id && t.status === "pending" && !isExpired(t.createdAt)).sort(newestFirst);
+  const outgoing = trades.filter((t) => t.proposerId === player.id && t.status === "pending").sort(newestFirst);
+  const history = trades.filter((t) => t.status !== "pending").sort(newestFirst).slice(0, TRADE_HISTORY_LIMIT);
+
+  // Only what is displayed gets its items loaded: the history of a long-time trader is far larger than what is shown
+  const items = await getTradeItemsViews(db, [...incoming, ...outgoing, ...history].map((t) => t.id));
   const view = (t: typeof trades[number]) => {
     const { offer, want } = items.get(t.id)!;
     for (const side of [offer, want]) reveal([...Object.keys(side.cards), ...side.slabs.map((s) => s.cardId)]);
@@ -63,12 +69,7 @@ export const tradesList: ActionHandler = async ({ db, player, reveal }) => {
       want: { cards: want.cards, slabs: want.slabs.map(slabView) },
     };
   };
-  const newestFirst = (a: typeof trades[number], b: typeof trades[number]) => b.createdAt.getTime() - a.createdAt.getTime();
-  return {
-    incoming: trades.filter((t) => t.recipientId === player.id && t.status === "pending" && !isExpired(t.createdAt)).sort(newestFirst).map(view),
-    outgoing: trades.filter((t) => t.proposerId === player.id && t.status === "pending").sort(newestFirst).map(view),
-    history: trades.filter((t) => t.status !== "pending").sort(newestFirst).slice(0, TRADE_HISTORY_LIMIT).map(view),
-  };
+  return { incoming: incoming.map(view), outgoing: outgoing.map(view), history: history.map(view) };
 };
 
 export const tradeCancel: ActionHandler = async ({ db, player, body }) => {
@@ -100,15 +101,18 @@ export const tradeAccept: ActionHandler = async ({ db, player, cards, body }) =>
 
   const [offer, want] = await Promise.all([getTradeItems(db, trade.id, "offer"), getTradeItems(db, trade.id, "want")]);
   await ensureHeld(db, player.id, want, cards);
-  await withdraw(db, player.id, want);
-  await deposit(db, trade.proposerId, want);
-  await deposit(db, player.id, offer);
-  await setTradeStatus(db, trade.id, "pending", "accepted");
+  await withdraw(db, player.id, want);   // must come first: the wanted slabs go through escrow on their way to the proposer
 
-  for (const playerId of [player.id, trade.proposerId]) {
-    await incrementStats(db, playerId, { tradesCompleted: 1 });
-    await trackQuest(db, playerId, "deals");
-  }
-  await pushNotification(db, { playerId: trade.proposerId, kind: "trade_accepted", counterpartId: player.id });
-  return { received: { cards: offer.cards, slabs: (await findByIds(db, offer.slabIds)).map(slabView) } };
+  const [, , offeredSlabs] = await Promise.all([
+    deposit(db, trade.proposerId, want),
+    deposit(db, player.id, offer),
+    findByIds(db, offer.slabIds),
+    setTradeStatus(db, trade.id, "pending", "accepted"),
+    ...[player.id, trade.proposerId].flatMap((playerId) => [
+      incrementStats(db, playerId, { tradesCompleted: 1 }),
+      trackQuest(db, playerId, "deals"),
+    ]),
+    pushNotification(db, { playerId: trade.proposerId, kind: "trade_accepted", counterpartId: player.id }),
+  ]);
+  return { received: { cards: offer.cards, slabs: offeredSlabs.map(slabView) } };
 };

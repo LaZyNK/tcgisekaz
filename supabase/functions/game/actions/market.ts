@@ -7,8 +7,7 @@ import type { ActionHandler } from "../core/context.ts";
 import { fail } from "../core/errors.ts";
 import { getQuantities } from "../repositories/collection.ts";
 import {
-  activeOfSeller, browseOthers, countActive, createListings, filterListings, findListing, lockListingStatus,
-  setListingStatus, type BrowseFilter,
+  activeOfSeller, browseOthers, countActive, createListings, filterListings, findListing, setListingStatus, type BrowseFilter,
 } from "../repositories/listings.ts";
 import { pushNotification } from "../repositories/notifications.ts";
 import { creditPlayer, lockPlayers } from "../repositories/players.ts";
@@ -36,29 +35,33 @@ export const marketBrowse: ActionHandler = async ({ db, player, body, reveal }) 
 
 /** Normal cards sell at a fixed price (one listing per copy); slabs at the price the seller picks. */
 export const marketList: ActionHandler = async ({ db, player, cards, body }) => {
-  const active = await countActive(db, player.id);
   const kind = text(body.kind);
 
   if (kind === "card") {
     const cardId = text(body.cardId);
     const card = cards.byId.get(cardId);
     const copies = clampInt(body.qty, 1, MARKET_MAX_COPIES_PER_LISTING, 1);
-    if (!card || ((await getQuantities(db, player.id, [cardId]))[cardId] ?? 0) < copies) fail("bad_card", "Tu n'as pas assez d'exemplaires.");
+    const [active, owned] = await Promise.all([countActive(db, player.id), getQuantities(db, player.id, [cardId])]);
+    if (!card || (owned[cardId] ?? 0) < copies) fail("bad_card", "Tu n'as pas assez d'exemplaires.");
     if (active + copies > MARKET_MAX_LISTINGS) fail("too_many", `Maximum ${MARKET_MAX_LISTINGS} annonces en même temps.`);
     const price = card.handmade ? MARKET_HANDMADE_PRICE : RARITY_RULES[card.rarity].marketPrice;
-    await withdraw(db, player.id, { cards: { [cardId]: copies }, slabIds: [] });
-    await createListings(db, player.id, cardId, null, price, copies);
+    await Promise.all([
+      withdraw(db, player.id, { cards: { [cardId]: copies }, slabIds: [] }),
+      createListings(db, player.id, cardId, null, price, copies),
+    ]);
     return { listed: copies, price };
   }
 
   if (kind === "slab") {
-    const [slab] = await findOwnedByUids(db, player.id, [text(body.uid)]);
+    const [active, [slab]] = await Promise.all([countActive(db, player.id), findOwnedByUids(db, player.id, [text(body.uid)])]);
     const price = toInt(body.price, NaN);
     if (!slab) fail("bad_card", "Carte gradée introuvable.");
     if (!(price >= SLAB_MIN_PRICE && price <= SLAB_MAX_PRICE)) fail("bad_price", `Le prix doit être entre ${SLAB_MIN_PRICE} et ${SLAB_MAX_PRICE} pièces.`);
     if (active + 1 > MARKET_MAX_LISTINGS) fail("too_many", `Maximum ${MARKET_MAX_LISTINGS} annonces en même temps.`);
-    await withdraw(db, player.id, { cards: {}, slabIds: [slab.id] });
-    await createListings(db, player.id, slab.cardId, slab.id, price);
+    await Promise.all([
+      withdraw(db, player.id, { cards: {}, slabIds: [slab.id] }),
+      createListings(db, player.id, slab.cardId, slab.id, price),
+    ]);
     return { listed: 1, price };
   }
 
@@ -80,18 +83,21 @@ export const marketBuy: ActionHandler = async ({ db, player, body }) => {
   if (listing.sellerId === player.id) fail("bad_request", "C'est ta propre annonce.");
   if (player.coins < listing.price) fail("no_coins", `Il te faut 🪙 ${listing.price}.`);
   await lockPlayers(db, [player.id, listing.sellerId]);
-  if ((await lockListingStatus(db, listing.id)) !== "active") fail("not_found", "Cette annonce n'est plus disponible.");
+  // Claiming the listing decides between two buyers: the loser waits for the winner's transaction (it needs the seller
+  // locked too, above) and then finds the listing no longer active
+  if (!(await setListingStatus(db, listing.id, "active", "sold", player.id))) fail("not_found", "Cette annonce n'est plus disponible.");
 
   const proceeds = saleProceeds(listing.price);
-  await setListingStatus(db, listing.id, "active", "sold", player.id);
   player.coins -= listing.price;
-  await creditPlayer(db, listing.sellerId, { coins: proceeds });
-  await deposit(db, player.id, listingHoldings(listing));
-
-  await incrementStats(db, player.id, { purchases: 1 });
-  await incrementStats(db, listing.sellerId, { sales: 1 });
-  await trackQuest(db, player.id, "deals");
-  await trackQuest(db, listing.sellerId, "deals");
-  await pushNotification(db, { playerId: listing.sellerId, kind: "listing_sold", counterpartId: player.id, cardId: listing.cardId, amount: proceeds });
+  // Independent writes, sent together
+  await Promise.all([
+    creditPlayer(db, listing.sellerId, { coins: proceeds }),
+    deposit(db, player.id, listingHoldings(listing)),
+    incrementStats(db, player.id, { purchases: 1 }),
+    incrementStats(db, listing.sellerId, { sales: 1 }),
+    trackQuest(db, player.id, "deals"),
+    trackQuest(db, listing.sellerId, "deals"),
+    pushNotification(db, { playerId: listing.sellerId, kind: "listing_sold", counterpartId: player.id, cardId: listing.cardId, amount: proceeds }),
+  ]);
   return { price: listing.price, kind: listing.slab ? "slab" : "card", cardId: listing.cardId };
 };

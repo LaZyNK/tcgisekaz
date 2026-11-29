@@ -21,9 +21,11 @@ type ListingRow = Omit<Listing, "slab"> & {
   centering: number | null; corners: number | null; edges: number | null; surface: number | null; quality: number | null;
 };
 
+const COLUMNS = `l.id, l.seller_id, p.username as seller_name, l.card_id, l.price, l.status, l.created_at,
+  s.id as slab_id, s.uid, s.grade, s.black_label, s.centering, s.corners, s.edges, s.surface, s.quality`;
+
 const listings = (db: Db) => db`
-  select l.id, l.seller_id, p.username as seller_name, l.card_id, l.price, l.status, l.created_at,
-    s.id as slab_id, s.uid, s.grade, s.black_label, s.centering, s.corners, s.edges, s.surface, s.quality
+  select ${db.unsafe(COLUMNS)}
   from market_listings l
   join players p on p.id = l.seller_id
   left join slabs s on s.id = l.slab_id`;
@@ -41,12 +43,6 @@ export async function findListing(db: Db, id: string): Promise<Listing | null> {
   if (!isUuid(id)) return null;
   const [row] = await db<ListingRow[]>`${listings(db)} where l.id = ${id}`;
   return row ? toListing(row) : null;
-}
-
-/** Re-reads the listing's status under a lock, so two buyers cannot both get it. */
-export async function lockListingStatus(db: Db, id: string): Promise<ListingStatus | null> {
-  const [row] = await db<{ status: ListingStatus }[]>`select status from market_listings where id = ${id} for update`;
-  return row?.status ?? null;
 }
 
 export async function countActive(db: Db, sellerId: string): Promise<number> {
@@ -78,12 +74,22 @@ const matches = (f: BrowseFilter) => (l: Listing) =>
 
 const byPrice = (a: Listing, b: Listing) => a.price - b.price || a.createdAt.getTime() - b.createdAt.getTime();
 
-/** Other players' active listings, cheapest first. */
+/**
+ * Other players' active listings, cheapest first. The page is cut out of market_listings before sellers and slabs are
+ * joined: joining first made Postgres read every active listing, player and slab to keep 120 of them, so the default
+ * view got slower with the size of the whole market (see market_listings_browse_idx).
+ */
 export async function browseOthers(db: Db, playerId: string, filter: BrowseFilter, limit: number): Promise<Listing[]> {
   const rows = await db<ListingRow[]>`
-    ${listings(db)} where l.status = 'active' and l.seller_id <> ${playerId} ${filter.cardId ? db`and l.card_id = ${filter.cardId}` : db``}
-      ${filter.kind ? db`and l.slab_id is ${filter.kind === "card" ? db`null` : db`not null`}` : db``}
-    order by l.price, l.created_at limit ${limit}`;
+    select ${db.unsafe(COLUMNS)}
+    from (
+      select id, seller_id, card_id, slab_id, price, status, created_at from market_listings
+      where status = 'active' and seller_id <> ${playerId} ${filter.cardId ? db`and card_id = ${filter.cardId}` : db``}
+        ${filter.kind ? db`and slab_id is ${filter.kind === "card" ? db`null` : db`not null`}` : db``}
+      order by price, created_at limit ${limit}
+    ) l
+    join players p on p.id = l.seller_id
+    left join slabs s on s.id = l.slab_id`;
   return rows.map(toListing).sort(byPrice);
 }
 
