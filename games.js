@@ -18,10 +18,9 @@ let gBet = 50;
 let gBetState = null;           // { bet, mults, picked, done }
 
 /* ---------- Bonus de première connexion Discord ---------- */
-async function grantDiscordBonus() {
-  if (!currentUser || state.discordBonus || !serverMode()) return;
-  const r = await api("claim_discord_bonus", {}, { silent: true });
-  if (r.ok && r.result && r.result.status === "ok") {
+/** The login request claims the bonus by itself; this only tells the player. */
+function announceDiscordBonus(bonus) {
+  if (bonus && bonus.status === "ok") {
     showToast(`🎉 Bienvenue ! Bonus de connexion Discord : +🪙 ${DISCORD_BONUS} +💎 ${DISCORD_GEMS}`);
   }
   renderBonusCard();

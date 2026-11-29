@@ -1284,20 +1284,26 @@ loginBtn.addEventListener("click", async () => {
 
 let syncing = false;
 const SYNC_RETRY_DELAYS_MS = [1500, 4000, 10000, 30000];   // 5 attempts over about 45 s
+// Id of the account whose server state this browser already holds. Only then is the local state not sent again:
+// it is the server's own, and uploading it (tens of kB) on every login was pure waste.
+const SYNCED_KEY = "tcg_synced_user";
+const syncedBefore = userId => { try { return localStorage.getItem(SYNCED_KEY) === userId; } catch (_) { return false; } };
 async function syncFromCloud() {
   if (!currentUser || syncedFor === currentUser.id || syncing) return;
   syncing = true;
   const userId = currentUser.id;
   lastServerState = null;   // the first sync always redraws, whatever was shown before
   // Le serveur crée la sauvegarde (en important, plafonnée, la progression d'invité) ou renvoie l'existante.
+  // One request does it all: account, login bonus, and the data behind the quest and trade badges.
   // Retried: one failed attempt would otherwise block every action ("Synchronisation en cours") until the page is reloaded.
   // Safe to repeat, the guest's progress is only imported when the account is created.
-  let r = await api("sync", { guest: state }, { silent: true });
+  const payload = () => (syncedBefore(userId) ? {} : { guest: state });
+  let r = await api("login", payload(), { silent: true });
   for (const delay of SYNC_RETRY_DELAYS_MS) {
     if (r.ok) break;
     await new Promise(resolve => setTimeout(resolve, delay));
     if (!currentUser || currentUser.id !== userId) break;
-    r = await api("sync", { guest: state }, { silent: true });
+    r = await api("login", payload(), { silent: true });
   }
   syncing = false;
   if (!currentUser || currentUser.id !== userId) return;   // signed out (or switched) while waiting
@@ -1306,12 +1312,12 @@ async function syncFromCloud() {
     return;
   }
   syncedFor = userId;
+  try { localStorage.setItem(SYNCED_KEY, userId); } catch (_) {}
   if (typeof socialAfterSync === "function") socialAfterSync(r);
   showToast(r.created
     ? (r.imported ? "☁️ Compte créé : ta progression a été importée !" : "☁️ Compte créé, bienvenue !")
     : "☁️ Sauvegarde en ligne chargée !");
-  renderBonusCard();
-  if (typeof grantDiscordBonus === "function") grantDiscordBonus();
+  if (typeof announceDiscordBonus === "function") announceDiscordBonus(r.result && r.result.bonus);
 }
 
 sb.auth.onAuthStateChange((event, session) => {
@@ -1321,6 +1327,7 @@ sb.auth.onAuthStateChange((event, session) => {
   if (event === "SIGNED_OUT") {
     // La progression reste dans le compte en ligne ; on repart d'un mode invité tout neuf
     state = newGuestState(); clockSkew = 0; lastServerState = null;
+    try { localStorage.removeItem(SYNCED_KEY); } catch (_) {}
     for (const id in CARD_IMAGES) delete CARD_IMAGES[id];   // sans compte, plus d'illustrations
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (_) {}
     updateUI();

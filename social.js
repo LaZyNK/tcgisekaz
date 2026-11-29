@@ -72,7 +72,8 @@ function socialAfterSync(r) {
     if (r.result.pendingTrades > 0) setTimeout(() => showToast(`🤝 ${r.result.pendingTrades} proposition(s) d'échange t'attendent !`), 1800);
   }
   if (location.hash.startsWith("#u=")) openProfileFromHash();
-  refreshQuestBadge();
+  if (r.result && r.result.quests) { SOC.quests = r.result.quests; SOC.ach = r.result.achievements; updateQuestBadge(); }   // came with the login
+  else refreshQuestBadge();
 }
 function socialTabShown(tab) {
   if (tab === "profile") { if (!SOC.fromHash) viewingName = null; SOC.fromHash = false; }
@@ -89,9 +90,8 @@ function updateQuestBadge() {
 }
 async function refreshQuestBadge() {
   if (!serverMode()) return;
-  const [q, a] = [await api("quests_get", {}, { silent: true }), await api("achievements_get", {}, { silent: true })];
-  if (q.ok) SOC.quests = q.result.quests;
-  if (a.ok) SOC.ach = a.result.achievements;
+  const p = await api("progression_get", {}, { silent: true });
+  if (p.ok) { SOC.quests = p.result.quests; SOC.ach = p.result.achievements; }
   updateQuestBadge();
 }
 // Récupère de temps en temps les livraisons (ventes, échanges acceptés)
@@ -102,9 +102,8 @@ let questSub = "quests";
 async function renderQuests() {
   const root = document.getElementById("tab-quests");
   if (!serverMode()) { root.innerHTML = `<h1 class="section-title">QUÊTES & SUCCÈS</h1>${loginBox("Les quêtes et les succès")}`; return; }
-  const [q, a] = [await api("quests_get", {}, { silent: true }), await api("achievements_get", {}, { silent: true })];
-  if (q.ok) SOC.quests = q.result.quests;
-  if (a.ok) SOC.ach = a.result.achievements;
+  const p = await api("progression_get", {}, { silent: true });
+  if (p.ok) { SOC.quests = p.result.quests; SOC.ach = p.result.achievements; }
   updateQuestBadge();
   drawQuests();
 }
@@ -331,9 +330,8 @@ async function renderTrade() {
   const root = document.getElementById("tab-trade");
   if (!serverMode()) { root.innerHTML = `<h1 class="section-title">ÉCHANGES & MARCHÉ</h1>${loginBox("Les échanges et le marché")}`; return; }
   root.innerHTML = `<h1 class="section-title">ÉCHANGES & MARCHÉ</h1><p class="placeholder-text">Chargement…</p>`;
-  const [t, m] = [await api("trades_list", {}, { silent: true }), await api("market_browse", {}, { silent: true })];
-  if (t.ok) { SOC.trades = t.result; setTradeBadge(t.result.incoming.length); }
-  if (m.ok) SOC.market = m.result;
+  const hub = await api("trade_hub", {}, { silent: true });
+  if (hub.ok) { SOC.trades = hub.result.trades; setTradeBadge(hub.result.trades.incoming.length); SOC.market = hub.result.market; }
   drawTrade();
 }
 const itemsHTML = it => {
