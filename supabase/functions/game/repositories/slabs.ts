@@ -50,21 +50,41 @@ export async function summarize(db: Db, playerId: string): Promise<{ hasGemMint:
   return { hasGemMint: !!row.gemMint, hasBlackLabel: !!row.blackLabel };
 }
 
-/** Creates slabs with fresh certificate numbers (a collision just draws another number). */
-export async function createSlabs(db: Db, ownerId: string, slabs: NewSlab[]): Promise<Slab[]> {
-  const created: Slab[] = [];
-  for (const s of slabs) {
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const [row] = await db<SlabRow[]>`
-        insert into slabs (uid, card_id, owner_id, grade, black_label, centering, corners, edges, surface, acquired_at)
-        values (${newSlabUid()}, ${s.cardId}, ${ownerId}, ${s.grade}, ${s.isBlackLabel}, ${s.subgrades.centering},
-                ${s.subgrades.corners}, ${s.subgrades.edges}, ${s.subgrades.surface}, clock_timestamp())
-        on conflict (uid) do nothing
-        returning ${db.unsafe(SELECT)}`;
-      if (row) { created.push(toSlab(row)); break; }
+/**
+ * Creates slabs with fresh certificate numbers, all in one statement (a guest imports up to 120 of them: one statement
+ * each meant a round trip each). A slab whose certificate number collides draws another one in the next attempt.
+ * Slabs given later are acquired later, as if they had been created one after the other.
+ */
+export async function createSlabs(db: Db, ownerId: string, slabs: NewSlab[], newUid: () => string = newSlabUid): Promise<Slab[]> {
+  const created = new Map<number, Slab>();
+  let pending = slabs.map((_, position) => position);
+  for (let attempt = 0; attempt < 10 && pending.length; attempt++) {
+    // Each number is sent once per attempt: a slab that drew a number already used in this batch waits for the next
+    // one, so a returned row can always be traced back to the slab it was created for
+    const sent = new Map<string, number>();   // number -> position of the slab it is for
+    for (const position of pending) {
+      const uid = newUid();
+      if (!sent.has(uid)) sent.set(uid, position);
     }
+    const uids = [...sent.keys()];
+    const positions = [...sent.values()];
+    const batch = positions.map((position) => slabs[position]);
+    const rows = await db<SlabRow[]>`
+      insert into slabs (uid, card_id, owner_id, grade, black_label, centering, corners, edges, surface, acquired_at)
+      select t.uid, t.card_id, ${ownerId}, t.grade, t.black_label, t.centering, t.corners, t.edges, t.surface,
+        clock_timestamp() - ((${slabs.length}::int - t.position) * interval '1 millisecond')
+      from unnest(
+        ${uids}::text[], ${batch.map((s) => s.cardId)}::text[], ${batch.map((s) => s.grade)}::numeric[],
+        ${batch.map((s) => s.isBlackLabel)}::boolean[], ${batch.map((s) => s.subgrades.centering)}::numeric[],
+        ${batch.map((s) => s.subgrades.corners)}::numeric[], ${batch.map((s) => s.subgrades.edges)}::numeric[],
+        ${batch.map((s) => s.subgrades.surface)}::numeric[], ${positions.map((position) => position + 1)}::int[]
+      ) as t(uid, card_id, grade, black_label, centering, corners, edges, surface, position)
+      on conflict (uid) do nothing
+      returning ${db.unsafe(SELECT)}`;
+    for (const row of rows) created.set(sent.get(row.uid)!, toSlab(row));
+    pending = pending.filter((position) => !created.has(position));
   }
-  return created;
+  return slabs.flatMap((_, position) => created.get(position) ?? []);
 }
 
 /** Moves slabs between an owner and escrow (null). Returns false when one of them is not held by `from`. */

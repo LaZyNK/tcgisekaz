@@ -5,7 +5,7 @@ import { USERNAME_MAX_LENGTH } from "../config/social.ts";
 import { freshInventory, sanitizeGuestImport } from "../domain/guest-import.ts";
 import type { CardCatalog, Player } from "../domain/types.ts";
 import { addCards } from "../repositories/collection.ts";
-import { insertPlayer, lockPlayer, syncIdentity } from "../repositories/players.ts";
+import { freeUsernames, insertPlayer, lockPlayer, syncIdentity } from "../repositories/players.ts";
 import { createSlabs } from "../repositories/slabs.ts";
 import { incrementStats } from "../repositories/stats.ts";
 import { isRecord } from "../utils/validation.ts";
@@ -30,6 +30,22 @@ function* usernameCandidates(user: AuthUser): Generator<string> {
   }
 }
 
+const USERNAME_SEARCH_BATCH = 50;
+
+/** The next `count` candidates (the generator stays open: breaking out of a `for...of` would close it). */
+function take(names: Iterator<string>, count: number): string[] {
+  const batch: string[] = [];
+  while (batch.length < count) {
+    const next = names.next();
+    if (next.done) break;
+    batch.push(next.value);
+  }
+  return batch;
+}
+
+// Same rule as syncIdentity: a value the token does not carry never erases the stored one
+const replaces = (incoming: string | null, stored: string | null) => incoming !== null && incoming !== stored;
+
 /**
  * Loads (and locks) the caller's player, creating it on the first request.
  * A guest's offline progress is imported only when the account is created by a `sync`.
@@ -37,26 +53,43 @@ function* usernameCandidates(user: AuthUser): Generator<string> {
 export async function loadOrCreatePlayer(db: Db, user: AuthUser, action: string, body: Record<string, unknown>, cards: CardCatalog): Promise<Onboarding> {
   const existing = await lockPlayer(db, user.id);
   if (existing) {
-    await syncIdentity(db, user.id, { discordId: user.discordId, avatarUrl: user.avatarUrl });
+    // The identity almost never changes: skip the round trip on every other request
+    if (replaces(user.discordId, existing.discordId) || replaces(user.avatarUrl, existing.avatarUrl)) {
+      await syncIdentity(db, user.id, { discordId: user.discordId, avatarUrl: user.avatarUrl });
+    }
     return { player: existing, created: false, imported: false };
   }
 
   const imported = action === "sync" && isRecord(body.guest);
   const start = imported ? sanitizeGuestImport(body.guest, cards) : freshInventory();
-  for (const username of usernameCandidates(user)) {
-    const player = await insertPlayer(db, {
-      id: user.id, discordId: user.discordId, username, avatarUrl: user.avatarUrl,
-      coins: start.coins, gems: start.gems, packs: start.packs, nextFreePackAt: new Date(Date.now() + FREE_PACK_INTERVAL_MS),
-    });
-    if (player) {
-      await incrementStats(db, player.id, {});
-      await addCards(db, player.id, start.collection);
-      await createSlabs(db, player.id, start.slabs);
-      return { player, created: true, imported };
+  const names = usernameCandidates(user);
+  // The Discord name is almost always free, so it is tried alone first. Only when it is taken do we look for a free name
+  // among the next candidates in one query, instead of paying an insert and a lock for every name that is taken.
+  let tryNow = take(names, 1);
+  while (tryNow.length) {
+    for (const username of tryNow) {
+      const player = await insertPlayer(db, {
+        id: user.id, discordId: user.discordId, username, avatarUrl: user.avatarUrl,
+        coins: start.coins, gems: start.gems, packs: start.packs, nextFreePackAt: new Date(Date.now() + FREE_PACK_INTERVAL_MS),
+      });
+      if (player) {
+        await Promise.all([incrementStats(db, player.id, {}), addCards(db, player.id, start.collection), createSlabs(db, player.id, start.slabs)]);
+        return { player, created: true, imported };
+      }
+      // Nothing inserted: either the username is taken or a concurrent request just created this player
+      const concurrent = await lockPlayer(db, user.id);
+      if (concurrent) return { player: concurrent, created: false, imported: false };
     }
-    // Nothing inserted: either the username is taken (try the next one) or a concurrent request just created this player
-    const concurrent = await lockPlayer(db, user.id);
-    if (concurrent) return { player: concurrent, created: false, imported: false };
+    tryNow = await nextFreeNames(db, names);
   }
   throw new Error("no free username found for " + user.id);
+}
+
+/** The next candidates that are free (empty once every candidate has been used up). */
+async function nextFreeNames(db: Db, names: Iterator<string>): Promise<string[]> {
+  for (let batch = take(names, USERNAME_SEARCH_BATCH); batch.length; batch = take(names, USERNAME_SEARCH_BATCH)) {
+    const free = await freeUsernames(db, batch);
+    if (free.length) return free;
+  }
+  return [];
 }
