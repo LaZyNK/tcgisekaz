@@ -23,6 +23,12 @@ function preparedStatements(url: string): boolean {
 export function connect(url: string): Pool {
   return postgres(url, {
     prepare: preparedStatements(url),
+    // By default the driver stops the first transaction that meets a column type it does not know (an enum) and loads
+    // the type catalog over a second connection, opened just for that. A fresh Edge Function instance then waited on
+    // that connection with the player's row locked, and when it was slow nothing moved until the platform killed the
+    // instance (15% of cold first requests, versus 3% on a warm one). Unknown types (our enums) arrive as text, which is
+    // what the code expects; the array parameters carry explicit casts.
+    fetch_types: false,
     max: 3,
     idle_timeout: 20,
     connect_timeout: 10,

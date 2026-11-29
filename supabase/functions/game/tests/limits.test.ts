@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "@std/assert";
-import { inTransaction, isBusy } from "../core/db.ts";
+import { connect, inTransaction, isBusy } from "../core/db.ts";
 import { act, dbTest, finishTests, newPlayer, sql } from "./support.ts";
 
 dbTest("every transaction is bounded: lock wait, idle time and total duration", async () => {
@@ -29,6 +29,28 @@ dbTest("a request stuck behind a lock held by an orphaned transaction gives up q
   release();
   await held;
   assert((await act(p, "sync")).ok);
+});
+
+Deno.test("the driver never opens a second connection to load column types (it left the first transaction waiting on it)", () => {
+  assertEquals(connect("postgres://u:p@localhost:5432/db").options.fetch_types, false);
+});
+
+dbTest("enum columns still come back as plain text without the type catalog", async () => {
+  const [row] = await sql`select 'pixel'::game_mode as mode, 'C'::card_rarity as rarity, array['a', 'b']::text[] as letters`;
+  assertEquals([row.mode, row.rarity, row.letters], ["pixel", "C", ["a", "b"]]);
+});
+
+Deno.test("prepared statements are off by default, on with DB_PREPARE, and refused on the transaction-mode pooler port", () => {
+  const was = Deno.env.get("DB_PREPARE");
+  const prepare = (url: string) => connect(url).options.prepare;
+  try {
+    Deno.env.delete("DB_PREPARE");
+    assertEquals(prepare("postgres://u:p@h:5432/db"), false);
+    Deno.env.set("DB_PREPARE", "true");
+    assertEquals([prepare("postgres://u:p@h:5432/db"), prepare("postgres://u:p@h:6543/db")], [true, false]);
+  } finally {
+    was === undefined ? Deno.env.delete("DB_PREPARE") : Deno.env.set("DB_PREPARE", was);
+  }
 });
 
 finishTests();

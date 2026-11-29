@@ -69,6 +69,11 @@ locked, and the server has no timeout of its own (production saw lock waits of m
 touches that player waits behind the orphan. Now the orphan ends itself within 15 s, and a request stuck behind a lock
 answers `busy` after 5 s (the browser retries). `transaction_timeout` needs Postgres 17.
 
+The driver is created with `fetch_types: false` (`core/db.ts`). By default the first transaction that meets a column
+type it does not know (our enums) is paused while the driver opens a *second* connection to load the type catalog;
+on a fresh instance that left the player's row locked for as long as the second connection took (15% of cold first
+requests hung, until the platform killed the instance). Enums now arrive as text, which is what the code expects.
+
 A token the Auth service has validated is trusted for 30 s (`TOKEN_TRUST_MS` in `core/auth.ts`) instead of being
 checked on every request, so a revoked or banned session can keep playing for up to that long.
 
