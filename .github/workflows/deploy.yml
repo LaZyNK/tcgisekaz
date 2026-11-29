@@ -42,7 +42,7 @@ jobs:
           user: ${{ secrets.SSH_USER }}
           private_key: ${{ secrets.SSH_KEY }}
           local_path: './dist'
-          remote_path: '/srv/www/isekaz/tgc'
+          remote_path: '/srv/www/isekaz/tcg'
           # The action's default keep=[] runs its loop once with an empty name and deletes the new version folder
           keep: '[".keep"]'
           # The action tars local_path with its prefix, so the files extract under dist/
