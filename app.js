@@ -177,9 +177,20 @@ function migrateState(s) {
   s.gradedCards.forEach(g => {
     if (!GRADES.includes(g.grade)) g.grade = Math.max(1, Math.floor(g.grade));
   });
-  // Une carte que le catalogue ne connaît pas (supprimée depuis, ou catalogue pas encore reçu) ne peut pas être dessinée
-  for (const id of Object.keys(s.collection)) if (!CARD_BY_ID[id]) delete s.collection[id];
-  s.gradedCards = s.gradedCards.filter(g => CARD_BY_ID[g.cardId]);
+  // Une carte que le catalogue ne connaît pas (supprimée depuis, ou catalogue pas encore reçu) ne peut pas être dessinée. Elle est mise
+  // de côté dans la sauvegarde, pas perdue (celle d'un invité est son seul exemplaire) : elle revient dès que le catalogue la connaît.
+  const aside = s.unknownCards || { collection: {}, gradedCards: [] };
+  for (const [id, quantity] of Object.entries(aside.collection)) {
+    if (CARD_BY_ID[id]) { s.collection[id] = (s.collection[id] || 0) + quantity; delete aside.collection[id]; }
+  }
+  for (const id of Object.keys(s.collection)) {
+    if (!CARD_BY_ID[id]) { aside.collection[id] = (aside.collection[id] || 0) + s.collection[id]; delete s.collection[id]; }
+  }
+  const slabs = [...s.gradedCards, ...aside.gradedCards];
+  s.gradedCards = slabs.filter(g => CARD_BY_ID[g.cardId]);
+  aside.gradedCards = slabs.filter(g => !CARD_BY_ID[g.cardId]);
+  if (Object.keys(aside.collection).length || aside.gradedCards.length) s.unknownCards = aside;
+  else delete s.unknownCards;
   return s;
 }
 
@@ -1299,7 +1310,7 @@ async function loadCatalog() {
       CARD_DATABASE.splice(0, CARD_DATABASE.length, ...cards);
       for (const id of Object.keys(CARD_BY_ID)) delete CARD_BY_ID[id];
       for (const c of cards) CARD_BY_ID[c.id] = c;
-      migrateState(state);       // forgets the cards that are gone (a guest's save may hold one)
+      migrateState(state);       // sets aside the cards that are gone, brings back the ones that are known again
       lastServerState = null;    // the next answer of the server is applied again: it may hold cards that were not known until now
       updateUI();
     }

@@ -211,6 +211,8 @@ function adminCardForm() {
 }
 
 function drawAdminCards() {
+  // The card being edited may have just been deleted
+  if (ADMIN.editing && ADMIN.editing !== "new" && !ADMIN.cards.some(c => c.id === ADMIN.editing)) ADMIN.editing = null;
   const rows = ADMIN.cards.map(c => `
     <tr>
       <td>${esc(c.id)}</td>
