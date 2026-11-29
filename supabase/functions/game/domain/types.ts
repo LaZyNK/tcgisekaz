@@ -1,4 +1,4 @@
-import type { Rarity } from "./enums.ts";
+import type { PlayerRole, Rarity } from "./enums.ts";
 
 export interface Card {
   id: string;
@@ -51,6 +51,7 @@ export interface Reward {
 
 export interface Player {
   id: string;
+  role: PlayerRole;
   discordId: string | null;
   username: string;
   avatarUrl: string | null;

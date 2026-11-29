@@ -9,6 +9,9 @@ export type CosmeticOrigin = "shop" | "achievement" | "monthly_champion";
 
 export type BonusKind = "discord_login" | "server_join";
 
+/** Set by hand in the Supabase dashboard: no action can grant it (see the player_role migration). */
+export type PlayerRole = "user" | "admin";
+
 export const GAME_MODES = ["pixel", "zoom"] as const;
 export type GameMode = (typeof GAME_MODES)[number];
 

@@ -65,6 +65,12 @@ const TRANSACTION_LIMITS = `
   set local idle_in_transaction_session_timeout = '10s';
   set local transaction_timeout = '15s'`;
 
+/**
+ * Tells the database a transaction comes from this function and not from the Supabase dashboard (same database role):
+ * the trigger on `players.role` uses it to refuse any change of role from here. Admins are only set by hand.
+ */
+const TRANSACTION_CALLER = `set local tcg.caller = 'game'`;
+
 /** True when a statement gave up waiting for a lock held by another transaction. */
 export const isBusy = (e: unknown): boolean => (e as { code?: string }).code === "55P03";
 
@@ -76,7 +82,7 @@ export async function inTransaction<T>(work: (tx: Db) => Promise<T>, attempts = 
   for (let attempt = 1;; attempt++) {
     try {
       return await getPool().begin(async (tx) => {
-        await tx.unsafe(TRANSACTION_LIMITS);   // awaited: a statement queued behind it was never written on the hosted runtime
+        await tx.unsafe(`${TRANSACTION_LIMITS};${TRANSACTION_CALLER}`);   // awaited: a statement queued behind it was never written on the hosted runtime
         return await work(tx);
       }) as T;
     } catch (e) {

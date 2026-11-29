@@ -1,5 +1,5 @@
 import type { Db } from "../core/db.ts";
-import { COSMETIC_SLOTS, type CosmeticSlot } from "../domain/enums.ts";
+import { COSMETIC_SLOTS, type CosmeticSlot, type PlayerRole } from "../domain/enums.ts";
 import { slabView } from "../domain/slabs.ts";
 import type { CardCounts, Player } from "../domain/types.ts";
 import { getClaimedBonuses } from "../repositories/bonuses.ts";
@@ -14,6 +14,8 @@ import { parisDay } from "../utils/dates.ts";
  * its names (`gradedCards`, `games`...) even though the data now comes from several tables.
  */
 export interface GameState {
+  /** Only decides whether the browser shows the admin section: every admin action checks the role again. */
+  role: PlayerRole;
   coins: number;
   gems: number;
   packs: number;
@@ -58,6 +60,7 @@ export type StateParts = Awaited<ReturnType<typeof loadStateParts>>;
 /** Assembled last, once the player's wallet is final. */
 export function composeState(player: Player, { day, collection, slabs, plays, bonuses, cosmetics }: StateParts): GameState {
   return {
+    role: player.role,
     coins: player.coins, gems: player.gems, packs: player.packs,
     nextFreePackAt: player.nextFreePackAt.getTime(),
     collection,

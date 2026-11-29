@@ -92,7 +92,7 @@ checked on every request, so a revoked or banned session can keep playing for up
 Card images live in Storage, not in this schema: see [Card images](#card-images).
 
 Enums: `card_rarity`, `cosmetic_slot`, `cosmetic_origin`, `bonus_kind`, `game_mode`, `quest_period`, `quest_metric`,
-`trade_status`, `trade_side`, `listing_status`, `notification_kind` (mirrored in `domain/enums.ts`). Domains
+`trade_status`, `trade_side`, `listing_status`, `notification_kind`, `player_role` (mirrored in `domain/enums.ts`). Domains
 `slab_grade` and `subgrade` constrain grades.
 
 Design decisions worth knowing:
@@ -112,6 +112,20 @@ Design decisions worth knowing:
 
 Ubiquitous language: *pack* (booster), *slab* (graded card, public id `uid`), *grade*, *recycle*, *discovery* (first
 copy of a card), *listing* (market), *trade* (player to player), *escrow*, *player* (account + game profile).
+
+## Roles
+
+`players.role` is `user` (the default) or `admin`. **An admin is made by hand, in the Supabase dashboard** (table editor on
+`players`, or `update players set role = 'admin' where username = '...'` in the SQL editor), and nowhere else:
+
+- the browser cannot touch `players` (row level security, no grant to `anon` / `authenticated`);
+- no action of the `game` function writes `role`: `updateProfile` only takes a fixed list of columns;
+- a trigger (`players_guard_role`) refuses any change of role made by the function. The function connects with the same
+  database role as the dashboard, so it marks each of its transactions with `set local tcg.caller = 'game'`
+  (`TRANSACTION_CALLER` in `core/db.ts`) and the trigger rejects a role change that carries the marker.
+
+The role is read from the database at every request (the player's row is loaded for each action), so removing someone's
+admin role takes effect on their next request, not after the 30 s token cache.
 
 ## Card images
 

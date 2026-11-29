@@ -68,6 +68,11 @@ export async function newPlayer(name = "Tester"): Promise<TestPlayer> {
   return player;
 }
 
+/** Makes a player an admin the only way it can be done: outside the function, like the Supabase dashboard does. */
+export async function makeAdmin(id: string) {
+  await sql`update players set role = 'admin' where id = ${id}`;
+}
+
 export async function setWallet(id: string, wallet: { coins?: number; gems?: number; packs?: number }) {
   await sql`update players set coins = coalesce(${wallet.coins ?? null}, coins), gems = coalesce(${wallet.gems ?? null}, gems),
     packs = coalesce(${wallet.packs ?? null}, packs) where id = ${id}`;
