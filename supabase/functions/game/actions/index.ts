@@ -1,4 +1,4 @@
-import type { ActionHandler } from "../core/context.ts";
+import { type ActionHandler, readOnly } from "../core/context.ts";
 import { claimDiscordBonus, claimServerBonus } from "./bonuses.ts";
 import { buyCosmetic, equip } from "./cosmetics.ts";
 import { grade, recycle } from "./grading.ts";
@@ -10,9 +10,9 @@ import { achievementsGet, claimAchievement, claimQuest, questsGet } from "./prog
 import { sync } from "./sync.ts";
 import { tradeAccept, tradeCancel, tradeDecline, tradePropose, tradesList } from "./trading.ts";
 
-/** Every action the browser can ask for, by the name it sends. */
+/** Every action the browser can ask for, by the name it sends. `readOnly` ones never write (see core/context.ts). */
 export const actions: Record<string, ActionHandler> = {
-  sync,
+  sync: readOnly(sync),
   buy_pack: buyPack,
   free_pack: freePack,
   skip_timer: skipTimer,
@@ -23,22 +23,22 @@ export const actions: Record<string, ActionHandler> = {
   game_start: gameStart,
   game_answer: gameAnswer,
   bet,
-  achievements_get: achievementsGet,
+  achievements_get: readOnly(achievementsGet),
   claim_achievement: claimAchievement,
-  quests_get: questsGet,
+  quests_get: readOnly(questsGet),
   claim_quest: claimQuest,
   buy_cosmetic: buyCosmetic,
   equip,
   set_profile: setProfile,
-  profile_get: profileGet,
-  monthly_board: monthlyBoard,
+  profile_get: readOnly(profileGet),
+  monthly_board: readOnly(monthlyBoard),
   claim_monthly: claimMonthly,
   trade_propose: tradePropose,
   trades_list: tradesList,
   trade_cancel: tradeCancel,
   trade_decline: tradeDecline,
   trade_accept: tradeAccept,
-  market_browse: marketBrowse,
+  market_browse: readOnly(marketBrowse),
   market_list: marketList,
   market_cancel: marketCancel,
   market_buy: marketBuy,

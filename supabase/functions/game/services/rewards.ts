@@ -12,9 +12,7 @@ export async function giveReward(db: Db, player: Player, reward: Reward): Promis
   if (reward.title) await grantCosmetic(db, player.id, reward.title);
 }
 
-/** Pays the diamonds for cards that just became complete; returns the amount. */
-export async function awardCompletedCards(db: Db, player: Player): Promise<number> {
-  const gems = (await recordNewCompletions(db, player.id, GRADES.length)) * COMPLETE_CARD_GEMS;
-  player.gems += gems;
-  return gems;
+/** Diamonds owed for the cards that just became complete. The caller credits them: this only records the completions. */
+export async function newCompletionGems(db: Db, playerId: string): Promise<number> {
+  return (await recordNewCompletions(db, playerId, GRADES.length)) * COMPLETE_CARD_GEMS;
 }

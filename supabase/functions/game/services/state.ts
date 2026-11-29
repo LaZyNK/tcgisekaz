@@ -32,12 +32,23 @@ export interface GameState {
   };
 }
 
-export async function buildState(db: Db, player: Player): Promise<GameState> {
+/**
+ * What the state is made of besides the player's own row. It only needs the player id, so the pipeline can send these
+ * queries in the same batch as other statements (see `composeState` for the rest).
+ */
+export async function loadStateParts(db: Db, playerId: string) {
   const day = parisDay();
   const [collection, slabs, plays, bonuses, cosmetics] = await Promise.all([
-    getCollection(db, player.id), listOwned(db, player.id), getPlaysOn(db, player.id, day),
-    getClaimedBonuses(db, player.id), getPlayerCosmetics(db, player.id),
+    getCollection(db, playerId), listOwned(db, playerId), getPlaysOn(db, playerId, day),
+    getClaimedBonuses(db, playerId), getPlayerCosmetics(db, playerId),
   ]);
+  return { day, collection, slabs, plays, bonuses, cosmetics };
+}
+
+export type StateParts = Awaited<ReturnType<typeof loadStateParts>>;
+
+/** Assembled last, once the player's wallet is final. */
+export function composeState(player: Player, { day, collection, slabs, plays, bonuses, cosmetics }: StateParts): GameState {
   return {
     coins: player.coins, gems: player.gems, packs: player.packs,
     nextFreePackAt: player.nextFreePackAt.getTime(),

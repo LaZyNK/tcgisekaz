@@ -33,6 +33,10 @@ export async function insertPlayer(db: Db, p: NewPlayer): Promise<Player | null>
   return row ?? null;
 }
 
+/** The fields `saveWallet` persists, as one comparable value: lets the pipeline skip the write when nothing changed. */
+export const walletSnapshot = (p: Player): string =>
+  JSON.stringify([p.coins, p.gems, p.packs, p.nextFreePackAt.getTime(), p.lastDailyOn, p.dailyStreak]);
+
 /** Persists the wallet and daily-bonus fields handlers change in memory. */
 export async function saveWallet(db: Db, p: Player): Promise<void> {
   await db`
@@ -44,6 +48,14 @@ export async function saveWallet(db: Db, p: Player): Promise<void> {
 /** Credits another player's wallet (sale proceeds, ...). Both rows must have been locked by the caller. */
 export async function creditPlayer(db: Db, id: string, amount: { coins?: number; gems?: number }): Promise<void> {
   await db`update players set coins = coins + ${amount.coins ?? 0}, gems = gems + ${amount.gems ?? 0} where id = ${id}`;
+}
+
+/** The candidates nobody has taken yet. Case is ignored, like the unique index on usernames. */
+export async function freeUsernames(db: Db, candidates: string[]): Promise<string[]> {
+  const rows = await db<{ name: string }[]>`
+    select lower(username) as name from players where lower(username) = any(${candidates.map((c) => c.toLowerCase())}::text[])`;
+  const taken = new Set(rows.map((r) => r.name));
+  return candidates.filter((c) => !taken.has(c.toLowerCase()));
 }
 
 export async function usernameExists(db: Db, username: string): Promise<boolean> {

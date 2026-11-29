@@ -19,4 +19,14 @@ export interface ActionContext {
 }
 
 export type ActionResult = Record<string, unknown>;
-export type ActionHandler = (ctx: ActionContext) => Promise<ActionResult>;
+export type ActionHandler = ((ctx: ActionContext) => Promise<ActionResult>) & {
+  /** Set by `readOnly`: the handler never writes, so there is nothing to undo and the pipeline skips its savepoint. */
+  readOnly?: true;
+};
+
+/**
+ * Declares that a handler never writes anything. Its savepoint (two round trips, there only to undo writes when the
+ * action fails) is then skipped, which matters for the most frequent requests: the minute poll and the reads.
+ * A test checks that no handler marked here changes the database.
+ */
+export const readOnly = (handler: ActionHandler): ActionHandler => Object.assign(handler, { readOnly: true as const });
