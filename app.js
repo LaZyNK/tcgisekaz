@@ -185,6 +185,7 @@ document.querySelectorAll(".nav-btn").forEach(btn => {
     updateUI();
     if (btn.dataset.tab === "leaderboard") loadLeaderboard();
     if (typeof socialTabShown === "function") socialTabShown(btn.dataset.tab);
+    if (typeof adminTabShown === "function") adminTabShown(btn.dataset.tab);
   });
 });
 function goTab(tab) { const b = document.querySelector(`.nav-btn[data-tab="${tab}"]`); if (b) b.click(); }
@@ -1164,6 +1165,7 @@ function updateUI() {
   updateMultiButtons();
   updateDailyButton();
   if (typeof renderBonusCard === "function") renderBonusCard();
+  if (typeof adminOnState === "function") adminOnState();
   renderEditionPicker();
   const gradeMap = buildGradeMap();
   const dupSlabs = getDuplicateSlabs();

@@ -1304,3 +1304,28 @@ body[data-back=gold] .flip-back { filter: sepia(1) saturate(2.4) brightness(1.15
   .data-loader-spinner { animation: none; border-top-color: var(--gold-hi); border-right-color: var(--gold-hi); }
 }
 
+
+/* ===== Administration (admin.js) ===== */
+.admin-search { display: flex; gap: .5rem; max-width: 640px; margin: 0 auto 1rem; }
+.admin-search input { flex: 1; min-width: 0; }
+.admin-search input, .admin-form input:not([type=checkbox]), .admin-form textarea, .admin-inline input:not([type=checkbox]) {
+  background: #0e080a; color: var(--text-main); border: 1px solid var(--border-subtle); border-radius: 8px; padding: .55rem .7rem; font: inherit;
+}
+.admin-table .admin-row { cursor: pointer; }
+.admin-table .admin-row:hover { background: rgba(217, 180, 90, 0.08); }
+.admin-sub { display: block; color: var(--text-muted); font-size: .72rem; font-weight: 600; }
+.admin-badge { background: var(--crimson); color: #fff; font-size: .65rem; padding: 1px 6px; border-radius: 6px; letter-spacing: .06em; vertical-align: middle; }
+.admin-pager { display: flex; justify-content: center; align-items: center; gap: 1rem; margin: 1rem 0; }
+.admin-panel { max-width: 920px; margin: 0 auto; }
+.admin-head { display: flex; align-items: center; gap: 1rem; margin-bottom: .4rem; }
+.admin-head h2 { font-family: var(--font-display); font-size: 1.5rem; }
+.admin-panel .pf-stats { padding: 0; margin: .8rem 0 0; }
+.admin-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .7rem; }
+.admin-form label { display: flex; flex-direction: column; gap: .3rem; font-weight: 700; }
+.admin-form .pf-check, .admin-inline .pf-check { flex-direction: row; align-items: center; font-weight: 600; }
+.admin-form .wide { grid-column: 1 / -1; }
+.admin-form .wide .soc-muted { margin-left: .8rem; }
+.admin-inline { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .6rem 0; }
+.admin-inline select { max-width: 100%; }
+.admin-inline input[type=number] { width: 6rem; }
+.admin-panel .soc-row b { white-space: nowrap; }

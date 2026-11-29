@@ -1,0 +1,231 @@
+/* TCG Isekaz — section d'administration : joueurs (compte, cartes, cartes gradées, cosmétiques).
+   Réservée aux comptes dont le rôle est « admin » : la colonne players.role ne se modifie que depuis le dashboard Supabase.
+   Ce fichier n'affiche que ce que la fonction "game" renvoie, et chaque action admin_* revérifie le rôle côté serveur :
+   masquer l'onglet n'est qu'un confort. */
+
+const ADMIN = { query: "", offset: 0, list: null, sheet: null };
+
+const adminIsAdmin = () => !!currentUser && state.role === "admin";
+const adminRoot = () => document.getElementById("tab-admin");
+const adminDate = iso => (iso ? new Date(iso).toLocaleDateString("fr-FR") : "—");
+const adminCardName = id => { const c = cardOf(id); return c ? `${c.id} · ${c.name}` : id; };
+const adminCosmeticName = c => c.label || ((COSM[c.slot] || []).find(([id]) => id === c.id) || [])[1] || c.id;
+const ADMIN_STATS = {
+  packsOpened: "Boosters ouverts", cardsGraded: "Cartes gradées", gamesWon: "Jeux gagnés", cardsRecycled: "Recyclées",
+  discoveries: "Découvertes", tradesCompleted: "Échanges", sales: "Ventes", purchases: "Achats",
+};
+
+/* --- Visibilité de l'onglet (appelé par updateUI) et affichage à l'ouverture (appelé par la navigation) --- */
+function adminOnState() {
+  const admin = adminIsAdmin();
+  document.querySelector('.nav-btn[data-tab="admin"]').classList.toggle("hidden", !admin);
+  if (admin) return;
+  // Rien d'une session admin ne reste (ni en mémoire, ni dans la page) quand le compte n'est plus admin
+  ADMIN.list = null; ADMIN.sheet = null;
+  if (adminRoot().innerHTML) adminRoot().innerHTML = "";
+  if (adminRoot().classList.contains("active")) goTab("boosters");
+}
+function adminTabShown(tab) {
+  if (tab === "admin") renderAdmin();
+}
+
+async function renderAdmin() {
+  if (!adminIsAdmin()) return;
+  if (!adminRoot().innerHTML) adminRoot().innerHTML = `<h1 class="section-title">ADMINISTRATION</h1><p class="placeholder-text">Chargement…</p>`;
+  // The open sheet is fetched again: the player may have played meanwhile
+  if (ADMIN.sheet && (await openAdminPlayer(ADMIN.sheet.player.id))) return;
+  if (!adminIsAdmin()) return;
+  ADMIN.sheet = null;
+  await loadAdminList();
+}
+
+/* ---------- Liste des joueurs ---------- */
+async function loadAdminList() {
+  const r = await api("admin_players", { query: ADMIN.query, offset: ADMIN.offset });
+  if (!adminIsAdmin()) return;   // signed out while waiting: nothing of the answer may reach the page
+  if (!r.ok) { adminRoot().innerHTML = `<h1 class="section-title">ADMINISTRATION</h1><p class="placeholder-text">❌ Impossible de charger les joueurs.</p>`; return; }
+  ADMIN.list = r.result;
+  drawAdminList();
+}
+
+function drawAdminList() {
+  const { players, total, offset } = ADMIN.list;
+  const rows = players.map(p => `
+    <tr class="admin-row" data-adm-open="${esc(p.id)}">
+      <td>${esc(p.username)}${p.role === "admin" ? ` <span class="admin-badge">ADMIN</span>` : ""}<small class="admin-sub">${esc(p.discordId || "")}</small></td>
+      <td>${p.coins}</td><td>${p.gems}</td><td>${p.packs}</td>
+      <td>${p.isPublic ? "oui" : "non"}</td><td>${adminDate(p.createdAt)}</td>
+    </tr>`).join("");
+  adminRoot().innerHTML = `
+    <h1 class="section-title">ADMINISTRATION</h1>
+    <p class="section-subtitle">Joueurs, du plus récent au plus ancien. Cherche par pseudo (une partie suffit), identifiant Discord ou identifiant de joueur.</p>
+    <div class="admin-search">
+      <input id="adm-query" type="search" maxlength="100" value="${esc(ADMIN.query)}" placeholder="Pseudo, id Discord ou id joueur">
+      <button class="btn-primary soc-btn" data-adm="search">CHERCHER</button>
+    </div>
+    ${players.length ? `<div class="leaderboard-wrap"><table class="leaderboard-table admin-table">
+      <thead><tr><th>Joueur</th><th>🪙</th><th>💎</th><th>Boosters</th><th>Public</th><th>Inscrit le</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>` : `<p class="placeholder-text">Aucun joueur trouvé.</p>`}
+    <div class="admin-pager">
+      <button class="btn-secondary soc-btn" data-adm="prev" ${offset > 0 ? "" : "disabled"}>← Précédents</button>
+      <span class="soc-muted">${total ? `${offset + 1}–${offset + players.length} sur ${total}` : "0 joueur"}</span>
+      <button class="btn-secondary soc-btn" data-adm="next" ${offset + players.length < total ? "" : "disabled"}>Suivants →</button>
+    </div>`;
+}
+
+/* ---------- Fiche d'un joueur ---------- */
+async function openAdminPlayer(id) {
+  const r = await api("admin_player", { playerId: id });
+  if (!r.ok || !adminIsAdmin()) return false;
+  ADMIN.sheet = r.result;
+  drawAdminSheet();
+  return true;
+}
+
+function adminCardOptions() {
+  return CARD_DATABASE.map(c => `<option value="${esc(c.id)}">${esc(c.id)} · ${esc(c.name)} (${esc(c.rarity)})</option>`).join("");
+}
+
+function drawAdminSheet() {
+  const s = ADMIN.sheet, p = s.player;
+  const collection = Object.entries(s.collection).sort(([a], [b]) => a.localeCompare(b));
+  const owned = new Set(s.cosmetics.owned);
+  const equipped = new Set(Object.values(s.cosmetics.equipped));
+
+  const cardRows = collection.map(([id, quantity]) => `
+    <div class="soc-row"><span class="soc-grow">${esc(adminCardName(id))}</span><b>× ${quantity}</b>
+      <button class="btn-secondary soc-btn" data-adm-card="remove" data-card="${esc(id)}" data-qty="1">−1</button>
+      <button class="btn-secondary soc-btn" data-adm-card="give" data-card="${esc(id)}" data-qty="1">+1</button>
+    </div>`).join("");
+
+  const slabRows = s.slabs.map(g => `
+    <div class="soc-row"><span class="soc-grow">${esc(adminCardName(g.cardId))}</span>
+      <b>${g.grade}${g.isBlackLabel ? " ⬛ Black Label" : ""}</b><small class="soc-muted">${esc(g.uid)}</small>
+      <button class="btn-secondary soc-btn" data-adm-slab="remove" data-uid="${esc(g.uid)}">Retirer</button>
+    </div>`).join("");
+
+  const cosmeticSection = slot => {
+    const items = s.cosmetics.catalog.filter(c => c.slot === slot).map(c => {
+      const has = owned.has(c.id);
+      return `<div class="shop-item ${equipped.has(c.id) ? "is-eq" : ""}">
+        <strong>${esc(adminCosmeticName(c))}</strong>
+        <small class="soc-muted">${esc(c.id)}${equipped.has(c.id) ? " · équipé" : ""}</small>
+        <button class="${has ? "btn-secondary" : "btn-primary"} soc-btn" data-adm-cosmetic="${has ? "remove" : "give"}" data-id="${esc(c.id)}">${has ? "Retirer" : "Donner"}</button>
+      </div>`;
+    }).join("");
+    return items ? `<h4 class="soc-h">${esc(SLOT_NAMES[slot] || slot)}</h4><div class="shop-grid">${items}</div>` : "";
+  };
+
+  adminRoot().innerHTML = `
+    <h1 class="section-title">ADMINISTRATION</h1>
+    <p><button class="btn-secondary soc-btn" data-adm="back">← Joueurs</button></p>
+    <div class="admin-panel">
+      <div class="admin-head">
+        ${p.avatarUrl ? `<img class="pf-avatar sm" src="${esc(p.avatarUrl)}" alt="">` : `<div class="pf-avatar sm">${esc(p.username.charAt(0).toUpperCase())}</div>`}
+        <div>
+          <h2>${esc(p.username)}${p.role === "admin" ? ` <span class="admin-badge">ADMIN</span>` : ""}</h2>
+          <p class="soc-muted">id ${esc(p.id)} · Discord ${esc(p.discordId || "—")} · inscrit le ${adminDate(p.createdAt)} · série quotidienne ${p.dailyStreak} j</p>
+        </div>
+      </div>
+      <p class="soc-muted">Le rôle ne se change que depuis le dashboard Supabase.</p>
+      <div class="pf-stats">${Object.entries(ADMIN_STATS).map(([key, label]) => `<div><b>${s.stats[key]}</b><span>${label}</span></div>`).join("")}</div>
+
+      <h3 class="soc-h">Compte</h3>
+      <div class="admin-form">
+        <label>Pseudo <input id="adm-username" maxlength="24" value="${esc(p.username)}"></label>
+        <label>🪙 Pièces <input id="adm-coins" type="number" min="0" step="1" value="${p.coins}"></label>
+        <label>💎 Diamants <input id="adm-gems" type="number" min="0" step="1" value="${p.gems}"></label>
+        <label>Boosters <input id="adm-packs" type="number" min="0" step="1" value="${p.packs}"></label>
+        <label class="wide">Bio <textarea id="adm-bio" maxlength="200" rows="3">${esc(p.bio || "")}</textarea></label>
+        <label class="pf-check wide"><input type="checkbox" id="adm-public" ${p.isPublic ? "checked" : ""}> Profil public</label>
+        <div class="wide"><button class="btn-primary" data-adm="save">ENREGISTRER</button>
+          <span class="soc-muted">Seuls les champs modifiés sont envoyés.</span></div>
+      </div>
+
+      <h3 class="soc-h">Cartes (${collection.length} différente${collection.length > 1 ? "s" : ""})</h3>
+      <div class="admin-inline">
+        <select id="adm-card">${adminCardOptions()}</select>
+        <input id="adm-card-qty" type="number" min="1" max="1000" step="1" value="1">
+        <button class="btn-primary soc-btn" data-adm-card="give">Donner</button>
+        <button class="btn-secondary soc-btn" data-adm-card="remove">Retirer</button>
+      </div>
+      ${cardRows || `<p class="soc-muted">Aucune carte.</p>`}
+
+      <h3 class="soc-h">Cartes gradées (${s.slabCount})</h3>
+      <div class="admin-inline">
+        <select id="adm-slab-card">${adminCardOptions()}</select>
+        <select id="adm-slab-grade">${GRADES.slice().reverse().map(g => `<option value="${g}">${g} · ${GRADE_LABELS[g]}</option>`).join("")}</select>
+        <label class="pf-check"><input type="checkbox" id="adm-slab-black"> Black Label (10 seulement)</label>
+        <button class="btn-primary soc-btn" data-adm-slab="give">Donner</button>
+      </div>
+      ${slabRows || `<p class="soc-muted">Aucune carte gradée.</p>`}
+      ${s.slabCount > s.slabs.length ? `<p class="soc-muted">Les ${s.slabs.length} plus récentes sont listées.</p>` : ""}
+
+      <h3 class="soc-h">Cosmétiques</h3>
+      ${["frame", "cardback", "banner", "title"].map(cosmeticSection).join("")}
+    </div>`;
+}
+
+/* ---------- Actions ---------- */
+// Sends only what changed: a stale value (coins the player earned since the sheet was opened) is never written back
+async function adminSavePlayer() {
+  const p = ADMIN.sheet.player;
+  const field = id => document.getElementById(id);
+  const body = {};
+  if (field("adm-username").value.trim() !== p.username) body.username = field("adm-username").value.trim();
+  if (field("adm-bio").value !== (p.bio || "")) body.bio = field("adm-bio").value;
+  if (field("adm-public").checked !== p.isPublic) body.isPublic = field("adm-public").checked;
+  for (const key of ["coins", "gems", "packs"]) {
+    const raw = field("adm-" + key).value.trim();
+    const value = raw === "" ? NaN : Number(raw);   // NaN travels as null, which the server refuses
+    if (value !== p[key]) body[key] = value;
+  }
+  if (!Object.keys(body).length) return showToast("Rien à modifier.");
+  await adminWrite("admin_player_update", body, "✅ Joueur enregistré");
+}
+
+async function adminWrite(action, body, done) {
+  const r = await api(action, { playerId: ADMIN.sheet.player.id, ...body });
+  if (!r.ok || !adminIsAdmin()) return;
+  ADMIN.sheet = r.result;
+  drawAdminSheet();
+  showToast(done);
+}
+
+adminRoot().addEventListener("click", async e => {
+  const row = e.target.closest("[data-adm-open]");
+  if (row) { openAdminPlayer(row.dataset.admOpen); return; }
+  const t = e.target.closest("button");
+  if (!t) return;
+  const field = id => document.getElementById(id);
+
+  if (t.dataset.adm === "search") { ADMIN.query = field("adm-query").value.trim(); ADMIN.offset = 0; loadAdminList(); return; }
+  if (t.dataset.adm === "prev") { ADMIN.offset = Math.max(0, ADMIN.offset - ADMIN.list.pageSize); loadAdminList(); return; }
+  if (t.dataset.adm === "next") { ADMIN.offset += ADMIN.list.pageSize; loadAdminList(); return; }
+  if (t.dataset.adm === "back") { ADMIN.sheet = null; loadAdminList(); return; }
+  if (t.dataset.adm === "save") { adminSavePlayer(); return; }
+
+  if (t.dataset.admCard) {
+    const give = t.dataset.admCard === "give";
+    const body = { cardId: t.dataset.card || field("adm-card").value, quantity: Number(t.dataset.qty || field("adm-card-qty").value) };
+    adminWrite(give ? "admin_card_give" : "admin_card_remove", body, give ? "✅ Cartes données" : "✅ Cartes retirées");
+    return;
+  }
+  if (t.dataset.admSlab === "give") {
+    const grade = Number(field("adm-slab-grade").value);
+    adminWrite("admin_slab_give", { cardId: field("adm-slab-card").value, grade, isBlackLabel: field("adm-slab-black").checked }, "✅ Carte gradée donnée");
+    return;
+  }
+  if (t.dataset.admSlab === "remove") {
+    if (confirm(`Retirer la carte gradée ${t.dataset.uid} à ${ADMIN.sheet.player.username} ?`)) adminWrite("admin_slab_remove", { uid: t.dataset.uid }, "✅ Carte gradée retirée");
+    return;
+  }
+  if (t.dataset.admCosmetic) {
+    const give = t.dataset.admCosmetic === "give";
+    adminWrite(give ? "admin_cosmetic_give" : "admin_cosmetic_remove", { cosmeticId: t.dataset.id }, give ? "✅ Cosmétique donné" : "✅ Cosmétique retiré");
+  }
+});
+
+adminRoot().addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.id === "adm-query") adminRoot().querySelector('[data-adm="search"]').click();
+});

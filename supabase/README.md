@@ -130,7 +130,7 @@ admin role takes effect on their next request, not after the 30 s token cache.
 ## Admin
 
 The `admin_*` actions (`actions/admin.ts`, with `repositories/admin.ts` and `services/admin.ts` below it) are the back-end of
-the site's admin section. Every one of them is registered through `adminOnly`, which refuses anyone whose `players.role` is
+the site's admin section, whose browser side is `admin.js` (an ADMIN tab, shown when the state says `role: "admin"`). Every one of them is registered through `adminOnly`, which refuses anyone whose `players.role` is
 not `admin` (`forbidden`) before the handler runs. The role is the one of the row the pipeline loaded for this request.
 A test lists every registered admin action and checks that a plain player is refused by all of them.
 
