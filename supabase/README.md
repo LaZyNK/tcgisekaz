@@ -113,7 +113,7 @@ Design decisions worth knowing:
   already consumes (`gradedCards`, `games`, snake_case profiles), so the front-end does not change.
 
 Ubiquitous language: *pack* (booster), *slab* (graded card, public id `uid`), *grade*, *recycle*, *discovery* (first
-copy of a card), *listing* (market), *trade* (player to player), *escrow*, *player* (account + game profile).
+copy of a card), *listing* (market), *trade* (player to player), *escrow*, *player* (account + game profile), *hidden* (a player an admin left out of the leaderboards and their prizes).
 
 ## Roles
 
@@ -140,7 +140,7 @@ A test lists every registered admin action and checks that a plain player is ref
 | --- | --- |
 | `admin_players` (read) | lists players, newest first, 25 per page; `query` matches part of a username, a Discord id or an exact player id |
 | `admin_player` (read) | the *sheet* of one player: account, stats, cards, slabs (200 at most, the total is given), cosmetics and the cosmetic catalog |
-| `admin_player_update` | wallet (`coins`, `gems`, `packs`), `username`, `bio`, `isPublic`. Not `role`: it is not in the list of columns that can be written |
+| `admin_player_update` | wallet (`coins`, `gems`, `packs`), `username`, `bio`, `isPublic`, `leaderboardHidden` (see [Hidden players](#hidden-players)). Not `role`: it is not in the list of columns that can be written |
 | `admin_card_give`, `admin_card_remove` | copies of a card (1 to 1000); removing more than the player has fails and changes nothing |
 | `admin_slab_give`, `admin_slab_remove` | a slab of a chosen grade (subgrades equal the grade; a black label is a 10); a removed slab is kept as recycled, like a player's own recycling |
 | `admin_cosmetic_give`, `admin_cosmetic_remove` | a cosmetic; removing an equipped one unequips it |
@@ -166,6 +166,24 @@ Every write returns the player's sheet as it is afterwards. Things to know:
   which are computed from the inventory. A card somebody holds, trades or lists cannot be deleted.
 - Each write is logged (`{"event":"admin_action","admin":<id>,"action":...,"body":...}`, in the function's logs) with the
   admin who made it. There is no audit table.
+
+### Hidden players
+
+An admin can hide a player from the leaderboards (`players.leaderboard_hidden`). A hidden player is in no leaderboard and takes
+no prize:
+
+- the public views `leaderboard` and `monthly_leaderboard` leave them out, and so does the monthly board the function
+  returns (`topOfMonth`);
+- the monthly ranking does not count them at all (`RANKED` in `repositories/monthly.ts`): they hold no rank, the players
+  below move up, and they get `no_reward` when they try to claim. Counting them and merely not showing them would let a
+  hidden first place cost the real winner a place, and its prize (and the champion title);
+- it is not `is_public`, which the player chooses: a private player is only left out of the lists, keeps their rank and is
+  paid. Nor does it hide the profile page (set the profile private for that), and a player cannot change it themselves
+  (`set_profile` has no such field, and a test sends it).
+
+Ranks are computed when the board is read or a prize claimed, so hiding someone moves the players below them up from then
+on. A prize that was already claimed is not taken back, and a player who claimed as second before the one above them was
+hidden does not get the first place's prize on top.
 
 ## Card images
 
@@ -234,6 +252,10 @@ before or after the function: the function is faster with it but works without.
 `migrations/20261129000400_player_role.sql` (the role of players, see [Roles](#roles)) can be applied before or after the
 function. Until it is applied nobody is an admin (the function reads no role, so every admin action says `forbidden`).
 Then make the first admin by hand in the dashboard.
+
+`migrations/20261129000600_leaderboard_hidden.sql` (`players.leaderboard_hidden`, and the two public views that leave hidden
+players out) must also be applied **before** the new function: the monthly ranking and the admin queries read the column.
+The old function keeps working with it.
 
 `migrations/20261129000500_card_catalog.sql` (emoji and gradient of the cards, the `card_catalog` view, `card_images.uploaded_at`)
 must be applied **before** the new function: it reads `uploaded_at` on every request. The old function keeps working with it.

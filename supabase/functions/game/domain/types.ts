@@ -57,6 +57,8 @@ export interface Player {
   avatarUrl: string | null;
   bio: string | null;
   isPublic: boolean;
+  /** Set by an admin: out of every leaderboard and of their prizes. */
+  leaderboardHidden: boolean;
   usernameChangedAt: Date | null;
   coins: number;
   gems: number;

@@ -1,6 +1,7 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { adminActions, adminOnly } from "../actions/admin.ts";
 import { parseCard } from "../domain/catalog.ts";
+import { monthStart } from "../utils/dates.ts";
 import { COMPLETE_CARD_GEMS } from "../config/economy.ts";
 import { GRADES } from "../config/grading.ts";
 import type { ActionContext } from "../core/context.ts";
@@ -440,6 +441,97 @@ dbTest("an unused card can be deleted, a card somebody holds cannot", async () =
   assertEquals((await act(admin, "admin_catalog_card_delete", { id: free })).error, "not_found");
   assert((await act(admin, "admin_card_remove", { playerId: target.id, cardId: held, quantity: 1 })).ok);
   assert((await act(admin, "admin_catalog_card_delete", { id: held })).ok);   // nobody holds it any more
+});
+
+// ---- Hiding a player from the leaderboards ----------------------------------------------------------------------
+
+const usernameOf = async (id: string) => (await sql<{ username: string }[]>`select username from players where id = ${id}`)[0].username;
+const hiddenOf = async (id: string) => (await sql<{ hidden: boolean }[]>`select leaderboard_hidden as hidden from players where id = ${id}`)[0].hidden;
+
+dbTest("an admin hides a player from the leaderboards and shows them again; nobody else can", async () => {
+  const { admin, target } = await setup();
+  const name = await usernameOf(target.id);
+  await sql`insert into monthly_grading (month, player_id, graded, updated_at) values (${monthStart()}, ${target.id}, 3, now())`;
+  const listed = async () => ({
+    global: (await sql`select 1 from leaderboard where username = ${name}`).length === 1,
+    monthly: (await sql`select 1 from monthly_leaderboard where username = ${name}`).length === 1,
+  });
+  assertEquals(await listed(), { global: true, monthly: true });
+  assertEquals((await act(admin, "admin_player", { playerId: target.id })).result.player.leaderboardHidden, false);
+
+  const hidden = await act(admin, "admin_player_update", { playerId: target.id, leaderboardHidden: true });
+  assert(hidden.ok, hidden.message);
+  assertEquals(hidden.result.player.leaderboardHidden, true);
+  assertEquals(await listed(), { global: false, monthly: false });
+  const row = (await act(admin, "admin_players", { query: target.id })).result.players[0];
+  assertEquals(row.leaderboardHidden, true);   // the list says so too
+
+  // It is moderation, not the player's choice: the profile is not what hides them, and they cannot undo it
+  assertEquals((await sql`select 1 from public_profiles where username = ${name}`).length, 1);
+  assert((await act(target, "set_profile", { leaderboardHidden: false, leaderboard_hidden: false, bio: "still here" })).ok);
+  assertEquals(await hiddenOf(target.id), true);
+
+  const shown = await act(admin, "admin_player_update", { playerId: target.id, leaderboardHidden: false });
+  assertEquals(shown.result.player.leaderboardHidden, false);
+  assertEquals(await listed(), { global: true, monthly: true });
+
+  const refused = await act(target, "admin_player_update", { playerId: target.id, leaderboardHidden: true });
+  assertEquals([refused.ok, refused.error], [false, "forbidden"]);
+  assertEquals(await hiddenOf(target.id), false);
+});
+
+dbTest("a hidden player takes no rank and no prize of the monthly ranking, the players below move up", async () => {
+  const [admin, first, second, third] = await Promise.all([newPlayer("Boss"), newPlayer("Cheat"), newPlayer("Honest"), newPlayer("Last")]);
+  await makeAdmin(admin.id);
+  const previous = monthStart(1), current = monthStart();
+  await sql`delete from monthly_grading where month in (${previous}, ${current})`;   // the ranking is global: start clean
+  await sql`insert into monthly_grading (month, player_id, graded, updated_at) values
+    (${previous}, ${first.id}, 9, now()), (${previous}, ${second.id}, 5, now()), (${previous}, ${third.id}, 2, now()),
+    (${current}, ${first.id}, 7, now()), (${current}, ${second.id}, 3, now())`;
+  const topNames = async (who: TestPlayer) => (await act(who, "monthly_board")).result.top.map((e: { username: string }) => e.username);
+  const claimOf = async (who: TestPlayer) => (await act(who, "monthly_board")).result.claim;
+
+  assertEquals((await claimOf(first)).rank, 1);
+  assertEquals((await claimOf(second)).rank, 2);
+  assertEquals(await topNames(second), [await usernameOf(first.id), await usernameOf(second.id)]);
+
+  assert((await act(admin, "admin_player_update", { playerId: first.id, leaderboardHidden: true })).ok);
+  assertEquals(await claimOf(first), null);                            // nothing to claim for them
+  assertEquals((await act(first, "claim_monthly")).error, "no_reward");
+  assertEquals(await topNames(second), [await usernameOf(second.id)]);  // not in the current month's board either
+  const promoted = await claimOf(second);                              // the honest player takes the first place, and its prize
+  assertEquals([promoted.rank, promoted.coins, promoted.gems, promoted.champ], [1, 500, 150, true]);
+  assertEquals((await claimOf(third)).rank, 2);
+
+  const gems = (await wallet(second.id)).gems;
+  const claimed = await act(second, "claim_monthly");
+  assert(claimed.ok, claimed.message);
+  assertEquals([claimed.result.rank, claimed.result.champ, claimed.state.gems], [1, true, gems + 150]);
+  const hiddenWallet = await wallet(first.id);
+  assertEquals((await wallet(first.id)), hiddenWallet);                // and the hidden one got nothing
+
+  // Shown again, they are back in the ranking (a reward already claimed is not claimed twice)
+  assert((await act(admin, "admin_player_update", { playerId: first.id, leaderboardHidden: false })).ok);
+  assertEquals((await claimOf(first)).rank, 1);
+  assertEquals((await act(first, "claim_monthly")).result.rank, 1);
+});
+
+dbTest("hiding a player does not take back a prize already claimed, nor lets it be claimed twice", async () => {
+  const [admin, above, below] = await Promise.all([newPlayer("Boss"), newPlayer("Above"), newPlayer("Below")]);
+  await makeAdmin(admin.id);
+  const previous = monthStart(1), current = monthStart();
+  await sql`delete from monthly_grading where month in (${previous}, ${current})`;
+  await sql`insert into monthly_grading (month, player_id, graded, updated_at) values
+    (${previous}, ${above.id}, 9, now()), (${previous}, ${below.id}, 5, now())`;
+  const claimed = await act(below, "claim_monthly");
+  assertEquals(claimed.result.rank, 2);
+  const paid = await wallet(below.id);
+
+  assert((await act(admin, "admin_player_update", { playerId: above.id, leaderboardHidden: true })).ok);
+  assertEquals(await wallet(below.id), paid);                                  // nothing taken back
+  assertEquals((await act(below, "monthly_board")).result.claim, null);        // and nothing left to claim
+  assertEquals((await act(below, "claim_monthly")).error, "already");          // the first place's prize is not paid on top
+  assertEquals(await wallet(below.id), paid);
 });
 
 dbTest("admin changes are logged with who made them, reads and refused requests are not", async () => {

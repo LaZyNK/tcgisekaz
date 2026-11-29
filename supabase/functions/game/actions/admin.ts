@@ -40,6 +40,7 @@ function playerPatch(body: ActionContext["body"]): AdminPlayerPatch {
   }
   if (body.bio !== undefined) patch.bio = text(body.bio).slice(0, BIO_MAX_LENGTH);
   if (body.isPublic !== undefined) patch.isPublic = !!body.isPublic;
+  if (body.leaderboardHidden !== undefined) patch.leaderboardHidden = !!body.leaderboardHidden;
   for (const key of ["coins", "gems", "packs"] as const) {
     if (body[key] !== undefined) patch[key] = balance(body[key], BALANCE_LABELS[key]);
   }
