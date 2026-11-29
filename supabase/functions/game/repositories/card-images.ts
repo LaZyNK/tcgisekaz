@@ -23,3 +23,23 @@ export async function cropUrls(db: Db, variant: string): Promise<Map<string, str
   const rows = await db<{ cardId: string; path: string }[]>`select card_id, path from card_crops where variant = ${variant}`;
   return new Map(rows.map((r) => [r.cardId, publicUrl(CARD_CROPS_BUCKET, r.path)]));
 }
+
+export interface CropFile {
+  variant: string;
+  path: string;
+}
+
+/**
+ * Points a card at newly uploaded files: its image and the whole set of its crops, replacing the previous ones. The old
+ * files are left in Storage (browsers keep them for a year, and removing a file before the transaction commits could
+ * leave the card pointing at nothing). False when there is no such card (every card has a row, made by a trigger).
+ */
+export async function replaceImage(db: Db, cardId: string, imagePath: string, crops: CropFile[]): Promise<boolean> {
+  const updated = await db`update card_images set path = ${imagePath}, uploaded_at = now() where card_id = ${cardId} returning 1`;
+  if (!updated.length) return false;
+  await db`delete from card_crops where card_id = ${cardId}`;
+  await db`
+    insert into card_crops (card_id, variant, path)
+    select ${cardId}, t.variant, t.path from unnest(${crops.map((c) => c.variant)}::text[], ${crops.map((c) => c.path)}::text[]) as t(variant, path)`;
+  return true;
+}

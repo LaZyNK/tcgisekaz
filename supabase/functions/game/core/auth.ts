@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { serviceClient } from "./supabase.ts";
 
 export interface AuthUser {
   id: string;
@@ -54,12 +54,8 @@ export function createAuthenticator(resolve: ResolveUser, now: () => number = Da
   };
 }
 
-// The auth API is the only thing still served by supabase-js; all game data goes through SQL
-let authClient: ReturnType<typeof createClient> | undefined;
-
 const resolveWithSupabase: ResolveUser = async (jwt) => {
-  authClient ??= createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-  const { data: { user } } = await authClient.auth.getUser(jwt);
+  const { data: { user } } = await serviceClient().auth.getUser(jwt);
   if (!user) return null;
   const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
   const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);

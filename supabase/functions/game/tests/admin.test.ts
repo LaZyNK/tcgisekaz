@@ -1,6 +1,8 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { adminActions, adminOnly } from "../actions/admin.ts";
+import { type StoredFile, useStorage } from "../core/storage.ts";
 import { parseCard } from "../domain/catalog.ts";
+import { allCrops, cropVariant } from "../domain/crops.ts";
 import { monthStart } from "../utils/dates.ts";
 import { COMPLETE_CARD_GEMS } from "../config/economy.ts";
 import { GRADES } from "../config/grading.ts";
@@ -20,6 +22,13 @@ const catalogOf = async (admin: TestPlayer) => (await act(admin, "admin_catalog"
 const freeCardId = async () => (await sql<{ id: string }[]>`
   select lpad(g::text, 3, '0') as id from generate_series(200, 899) g
   where not exists (select 1 from cards where id = lpad(g::text, 3, '0')) limit 1`)[0].id;
+
+// Storage is replaced by a map of "what the browser uploaded": the function never carries the files, it only signs and checks
+const storedFiles = new Map<string, StoredFile>();
+useStorage({
+  signUpload: (bucket, path) => Promise.resolve(`token:${bucket}/${path}`),
+  describe: (bucket, path) => Promise.resolve(storedFiles.get(`${bucket}/${path}`) ?? null),
+});
 
 const roleOf = async (id: string) => (await sql<{ role: string }[]>`select role from players where id = ${id}`)[0].role;
 const codeOf = (e: unknown) => (e as { code?: string }).code;
@@ -106,6 +115,8 @@ dbTest("every admin action refuses a plain player and changes nothing", async ()
     admin_catalog_card_create: { ...CARD, id: "901" },
     admin_catalog_card_update: { ...CARD, id: "T001" },
     admin_catalog_card_delete: { id: "T001" },
+    admin_card_image_prepare: { cardId: "T001" },
+    admin_card_image_commit: { cardId: "T001", image: "x", crops: [] },
   };
   assertEquals(Object.keys(bodies).sort(), Object.keys(adminActions).sort(), "a new admin action needs a case here");
   const before = { target: await wallet(target.id), user: await wallet(user.id) };
@@ -182,7 +193,7 @@ dbTest("read-only admin actions change nothing in the database", async () => {
     [t, (await sql`select md5(coalesce(string_agg(r::text, ',' order by r::text), '')) as sum from ${sql(t)} r`)[0].sum])));
   const before = await checksums();
   for (const name of Object.keys(adminActions).filter((n) => adminActions[n].readOnly)) {
-    assert((await act(admin, name, { playerId: target.id })).ok, name);
+    assert((await act(admin, name, { playerId: target.id, cardId: "T001" })).ok, name);
     assertEquals(await checksums(), before, `${name} changed the database`);
   }
 });
@@ -532,6 +543,129 @@ dbTest("hiding a player does not take back a prize already claimed, nor lets it 
   assertEquals((await act(below, "monthly_board")).result.claim, null);        // and nothing left to claim
   assertEquals((await act(below, "claim_monthly")).error, "already");          // the first place's prize is not paid on top
   assertEquals(await wallet(below.id), paid);
+});
+
+// ---- Card images ------------------------------------------------------------------------------------------------
+
+type Plan = { cardId: string; imageSize: number; cropSize: number; image: { bucket: string; path: string; token: string };
+  crops: { variant: string; bucket: string; path: string; token: string }[] };
+const WEBP: StoredFile = { size: 4000, contentType: "image/webp" };
+const store = (bucket: string, path: string, file = WEBP) => storedFiles.set(`${bucket}/${path}`, file);
+const planFor = async (admin: TestPlayer, cardId: string) => (await act(admin, "admin_card_image_prepare", { cardId })).result as Plan;
+/** What the browser does with a plan: it uploads every file. */
+const uploadAll = (plan: Plan) => { store(plan.image.bucket, plan.image.path); plan.crops.forEach((c) => store(c.bucket, c.path)); };
+const commitBody = (plan: Plan) => ({ cardId: plan.cardId, image: plan.image.path, crops: plan.crops.map((c) => ({ variant: c.variant, path: c.path })) });
+const artOf = async (id: string) => ({
+  image: (await sql<{ path: string; uploaded: boolean }[]>`select path, uploaded_at is not null as uploaded from card_images where card_id = ${id}`)[0],
+  crops: await sql<{ variant: string; path: string }[]>`select variant, path from card_crops where card_id = ${id} order by variant`,
+});
+const newCard = async (admin: TestPlayer) => {
+  const id = await freeCardId();
+  assert((await act(admin, "admin_catalog_card_create", { ...CARD, id })).ok);
+  return id;
+};
+
+dbTest("an admin gets the plan of a card's art: one image and every crop the games need, each with a fresh name and token", async () => {
+  const { admin } = await setup();
+  const id = await newCard(admin);
+  const plan = await planFor(admin, id);
+  assertEquals([plan.cardId, plan.imageSize, plan.cropSize], [id, 512, 256]);
+  assertEquals([plan.image.bucket, plan.image.token], ["card-images", `token:card-images/${plan.image.path}`]);
+  assertEquals(plan.crops.map((c) => c.variant).sort(), allCrops().map(cropVariant).sort());
+  assertEquals(plan.crops.length, 41);
+  assert(plan.crops.every((c) => c.bucket === "card-crops" && c.token === `token:card-crops/${c.path}`));
+  const names = [plan.image.path, ...plan.crops.map((c) => c.path)];
+  assert(names.every((n) => /^[0-9a-f-]{36}\.webp$/.test(n)));
+  assertEquals(new Set(names).size, 42);
+  assertEquals(new Set((await planFor(admin, id)).crops.map((c) => c.path).filter((p) => names.includes(p))).size, 0);   // new names each time
+
+  const unknown = await act(admin, "admin_card_image_prepare", { cardId: "nope" });
+  assertEquals([unknown.ok, unknown.error], [false, "not_found"]);
+  assertEquals((await artOf(id)).image.uploaded, false);   // planning writes nothing
+});
+
+dbTest("once the files are uploaded the card points at them, replacing the previous art, and players get its URL", async () => {
+  const { admin, target } = await setup();
+  const id = await newCard(admin);
+  assert((await act(admin, "admin_card_give", { playerId: target.id, cardId: id, quantity: 1 })).ok);
+  assertEquals((await act(target, "sync")).images[id], undefined);   // no art yet: the emoji is drawn
+
+  assertEquals((await act(admin, "admin_catalog")).images[id], undefined);   // nothing to show before the upload
+  const first = await planFor(admin, id);
+  uploadAll(first);
+  const done = await act(admin, "admin_card_image_commit", commitBody(first));
+  assert(done.ok, done.message);
+  assert(done.images[id].endsWith(first.image.path));   // the admin sees the art they just uploaded
+  assertEquals(done.result.cards.find((c: { id: string }) => c.id === id).hasImage, true);
+  const art = await artOf(id);
+  assertEquals([art.image.path, art.image.uploaded, art.crops.length], [first.image.path, true, 41]);
+  assertEquals(art.crops.map((c) => c.path).sort(), first.crops.map((c) => c.path).sort());
+  assert((await act(target, "sync")).images[id].endsWith(first.image.path));
+
+  // Replacing: new files, the whole set swapped, nothing left of the old rows, nothing deleted from Storage
+  const second = await planFor(admin, id);
+  uploadAll(second);
+  assert((await act(admin, "admin_card_image_commit", commitBody(second))).ok);
+  const replaced = await artOf(id);
+  assertEquals(replaced.image.path, second.image.path);
+  assertEquals(replaced.crops.map((c) => c.path).sort(), second.crops.map((c) => c.path).sort());
+  assert(storedFiles.has(`card-images/${first.image.path}`) && storedFiles.has(`card-crops/${first.crops[0].path}`));
+  assert((await act(target, "sync")).images[id].endsWith(second.image.path));
+});
+
+dbTest("a commit that does not match what was uploaded changes nothing", async () => {
+  const { admin } = await setup();
+  const id = await newCard(admin);
+  const good = await planFor(admin, id);
+  uploadAll(good);
+  assert((await act(admin, "admin_card_image_commit", commitBody(good))).ok);
+  const before = await artOf(id);
+
+  const other = await newCard(admin);
+  const othersArt = await planFor(admin, other);
+  uploadAll(othersArt);
+  assert((await act(admin, "admin_card_image_commit", commitBody(othersArt))).ok);
+  const [foreignCrop] = (await artOf(other)).crops;
+
+  const refused = async (what: string, body: Record<string, unknown>, error: string) => {
+    const r = await act(admin, "admin_card_image_commit", body);
+    assertEquals([what, r.ok, r.error], [what, false, error]);
+    assertEquals(await artOf(id), before, `${what} changed the card`);
+  };
+  const fresh = async () => { const p = await planFor(admin, id); uploadAll(p); return p; };
+  const noCrop = (p: Plan, i: number) => ({ ...commitBody(p), crops: commitBody(p).crops.filter((_, j) => j !== i) });
+
+  let p = await fresh();
+  storedFiles.delete(`card-crops/${p.crops[7].path}`);
+  await refused("a crop that was never uploaded", commitBody(p), "bad_request");
+  p = await fresh();
+  storedFiles.delete(`card-images/${p.image.path}`);
+  await refused("an image that was never uploaded", commitBody(p), "bad_request");
+  p = await fresh();
+  store("card-images", p.image.path, { size: 4000, contentType: "image/png" });
+  await refused("an image that is not a WebP", commitBody(p), "bad_request");
+  p = await fresh();
+  store("card-crops", p.crops[0].path, { size: 600 * 1024, contentType: "image/webp" });
+  await refused("a crop over the bucket limit", commitBody(p), "bad_request");
+  p = await fresh();
+  store("card-images", p.image.path, { size: 0, contentType: "image/webp" });
+  await refused("an empty image", commitBody(p), "bad_request");
+
+  p = await fresh();
+  await refused("a crop left out", noCrop(p, 3), "bad_request");
+  await refused("a crop twice", { ...commitBody(p), crops: [...commitBody(p).crops, commitBody(p).crops[0]] }, "bad_request");
+  await refused("a variant nobody asked for", { ...commitBody(p), crops: [...noCrop(p, 0).crops, { variant: "pixel:99", path: p.crops[0].path }] }, "bad_request");
+  await refused("a path that is not a generated name", { ...commitBody(p), image: "../etc/passwd.webp" }, "bad_request");
+  await refused("a file used for two things", { ...commitBody(p), image: p.crops[0].path }, "bad_request");
+  await refused("crops that are not a list", { ...commitBody(p), crops: "all" }, "bad_request");
+  await refused("no image", { ...commitBody(p), image: undefined }, "bad_request");
+
+  // Another card's files: the checks pass (they exist) but the unique names refuse it, and the swap is undone as a whole
+  p = await fresh();
+  store("card-crops", foreignCrop.path);
+  await refused("a crop file that belongs to another card", { ...commitBody(p), crops: commitBody(p).crops.map((c, i) => i === 5 ? { ...c, path: foreignCrop.path } : c) }, "already");
+  p = await fresh();
+  await refused("a card that does not exist", { ...commitBody(p), cardId: "nope" }, "not_found");
 });
 
 dbTest("admin changes are logged with who made them, reads and refused requests are not", async () => {

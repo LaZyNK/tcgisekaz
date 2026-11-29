@@ -10,12 +10,14 @@ import { type CardFields, parseCard } from "../domain/catalog.ts";
 import { plainSlab } from "../domain/grading.ts";
 import type { Card } from "../domain/types.ts";
 import { type AdminPlayerPatch, findPlayerForAdmin, searchPlayers, updatePlayer } from "../repositories/admin.ts";
-import { deleteCard, insertCard, invalidateCatalog, listCatalog, updateCard } from "../repositories/cards.ts";
+import { replaceImage } from "../repositories/card-images.ts";
+import { cardExists, deleteCard, insertCard, invalidateCatalog, listCatalog, updateCard } from "../repositories/cards.ts";
 import { addCards, removeCards } from "../repositories/collection.ts";
 import { findCosmetic, grantCosmetic, revokeCosmetic } from "../repositories/cosmetics.ts";
 import { lockPlayers } from "../repositories/players.ts";
 import { createSlabs, findOwnedByUids, retire } from "../repositories/slabs.ts";
 import { playerSheet } from "../services/admin.ts";
+import { checkStored, parseUploaded, planUpload } from "../services/card-image-upload.ts";
 import { clampInt, isUuid, text, toInt } from "../utils/validation.ts";
 
 // ---- Inputs -----------------------------------------------------------------------------------------------------
@@ -175,7 +177,12 @@ function cardFieldsOf({ body }: ActionContext): CardFields {
 
 const isForeignKeyViolation = (e: unknown) => (e as { code?: string }).code === "23503";
 
-const catalogList: ActionHandler = async ({ db }) => ({ cards: await listCatalog(db) });
+// The admin sees the art of every card (a player only sees what they hold or what a feature shows them)
+const catalogList: ActionHandler = async ({ db, reveal }) => {
+  const cards = await listCatalog(db);
+  reveal(cards.map((c) => c.id));
+  return { cards };
+};
 
 const catalogCreateCard: ActionHandler = async (ctx) => {
   const card = cardFieldsOf(ctx);
@@ -203,6 +210,34 @@ const catalogDeleteCard: ActionHandler = async (ctx) => {
     throw e;
   }
   invalidateCatalog();
+  return catalogList(ctx);
+};
+
+// ---- Card images ------------------------------------------------------------------------------------------------
+
+async function existingCardId({ db, body }: ActionContext): Promise<string> {
+  const id = text(body.cardId);
+  if (!(await cardExists(db, id))) fail("not_found", "Carte introuvable.");
+  return id;
+}
+
+/** Step 1 of an upload: the plan (which files, where, with which token). Nothing is written. */
+const imagePrepare: ActionHandler = async (ctx) => ({ cardId: await existingCardId(ctx), ...(await planUpload()) });
+
+/**
+ * Step 2, once the browser has uploaded the files: they are checked in Storage, then the card points at them. All or nothing:
+ * a failed check leaves the card as it was (the files already uploaded stay in Storage, named by nobody).
+ */
+const imageCommit: ActionHandler = async (ctx) => {
+  const uploaded = parseUploaded(ctx.body);
+  const id = text(ctx.body.cardId);
+  await checkStored(uploaded);
+  try {
+    if (!(await replaceImage(ctx.db, id, uploaded.image, uploaded.crops))) fail("not_found", "Carte introuvable.");
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") fail("already", "Un de ces fichiers sert déjà à une autre carte.");
+    throw e;
+  }
   return catalogList(ctx);
 };
 
@@ -235,6 +270,8 @@ const handlers: Record<string, ActionHandler> = {
   admin_catalog_card_create: catalogCreateCard,
   admin_catalog_card_update: catalogUpdateCard,
   admin_catalog_card_delete: catalogDeleteCard,
+  admin_card_image_prepare: readOnly(imagePrepare),
+  admin_card_image_commit: imageCommit,
 };
 
 /** Only registered through `adminOnly`, so no admin action can exist without the role check. */

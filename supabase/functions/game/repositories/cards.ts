@@ -61,3 +61,9 @@ export async function deleteCard(db: Db, id: string): Promise<boolean> {
   const rows = await db`delete from cards where id = ${id} returning 1`;
   return rows.length > 0;
 }
+
+/** Read from the table, not the cache: a card created a moment ago in another instance is there. */
+export async function cardExists(db: Db, id: string): Promise<boolean> {
+  const [row] = await db`select 1 from cards where id = ${id}`;
+  return !!row;
+}
