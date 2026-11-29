@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
 import { gzipSync } from "node:zlib";
-import { transform } from "esbuild";
+import { build, transform } from "esbuild";
 import JavaScriptObfuscator from "javascript-obfuscator";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -50,6 +50,13 @@ if (!scripts.length || !styles.length) throw new Error("index.html: no local scr
 await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
 await cp(join(root, "assets"), join(dist, "assets"), { recursive: true });
+
+// A WebP encoder for the browsers whose canvas cannot make WebP (Safari), used by admin.js for the art of the cards. Bundled
+// here, from the version pinned in pnpm-lock.yaml, and served from our own origin: a library fetched from a CDN would run with
+// the admin's session. The codec looks for its .wasm files next to itself, so they are copied beside the bundle.
+const jsquash = join(root, "node_modules", "@jsquash", "webp");
+await build({ entryPoints: [join(jsquash, "encode.js")], bundle: true, format: "esm", minify: true, outfile: join(dist, "vendor", "webp-encode.js") });
+for (const wasm of ["webp_enc.wasm", "webp_enc_simd.wasm"]) await cp(join(jsquash, "codec", "enc", wasm), join(dist, "vendor", wasm));
 
 const kB = bytes => `${(bytes / 1000).toFixed(1)} kB`;
 const versions = new Map();   // built file -> hash of its content

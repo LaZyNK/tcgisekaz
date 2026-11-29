@@ -209,7 +209,7 @@ function adminCardForm() {
           <button class="btn-primary" data-adm="save-card">ENREGISTRER</button>
           <button class="btn-secondary" data-adm="cancel-card">ANNULER</button>
         </div>
-        <p class="soc-muted wide">L'emoji et le dégradé sont dessinés tant que la carte n'a pas d'illustration. L'illustration peut être un WebP, un PNG ou un JPEG : elle est ramenée à un carré de 512 × 512 (un WebP animé de cette taille est gardé tel quel), et les extraits des mini-jeux Pixel et Zoom sont préparés ici, dans ce navigateur (Chrome ou Firefox).</p>
+        <p class="soc-muted wide">L'emoji et le dégradé sont dessinés tant que la carte n'a pas d'illustration. L'illustration peut être un WebP, un PNG ou un JPEG : elle est ramenée à un carré de 512 × 512 (un WebP animé de cette taille est gardé tel quel), et les extraits des mini-jeux Pixel et Zoom sont préparés ici, dans ce navigateur.</p>
       </div>
     </div>`;
 }
@@ -320,9 +320,20 @@ function adminCanvas(width, height) {
   context.imageSmoothingEnabled = true; context.imageSmoothingQuality = "high";
   return { canvas, context };
 }
-const adminWebp = (canvas, quality) => new Promise((resolve, reject) => canvas.toBlob(
-  blob => blob && blob.type === "image/webp" ? resolve(blob) : reject(new Error("Ce navigateur ne sait pas produire du WebP : utilise Chrome ou Firefox, ou envoie un WebP de 512 × 512.")),
-  "image/webp", quality));
+// Chrome and Firefox encode WebP from a canvas; Safari quietly answers with a PNG. There, an encoder (a WebAssembly build of libwebp,
+// bundled with the site, see scripts/build.mjs) is loaded the first time it is needed.
+let adminCanvasWebp;
+const adminCanvasMakesWebp = () => adminCanvasWebp ??= new Promise(resolve => adminCanvas(1, 1).canvas.toBlob(blob => resolve(!!blob && blob.type === "image/webp"), "image/webp"));
+let adminEncoder;
+async function adminWebp(canvas, quality) {
+  if (await adminCanvasMakesWebp()) {
+    return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Impossible de produire un WebP.")), "image/webp", quality));
+  }
+  adminEncoder ??= import("./vendor/webp-encode.js");
+  const { default: encode } = await adminEncoder.catch(() => { adminEncoder = null; throw new Error("Impossible de charger l'encodeur WebP."); });
+  const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+  return new Blob([await encode(pixels, quality === 1 ? { lossless: 1 } : { quality: Math.round(quality * 100) })], { type: "image/webp" });
+}
 
 // The picture to send, and the one the crops are taken from. A 512 x 512 WebP goes as it is (an animated one keeps its animation:
 // the crops come from its first frame); anything else becomes a still square, cropped around the centre.
