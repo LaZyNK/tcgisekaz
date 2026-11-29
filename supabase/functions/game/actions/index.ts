@@ -1,4 +1,5 @@
 import { type ActionHandler, readOnly } from "../core/context.ts";
+import { adminActions } from "./admin.ts";
 import { claimDiscordBonus, claimServerBonus } from "./bonuses.ts";
 import { buyCosmetic, equip } from "./cosmetics.ts";
 import { grade, recycle } from "./grading.ts";
@@ -48,4 +49,5 @@ export const actions: Record<string, ActionHandler> = {
   market_buy: marketBuy,
   claim_discord_bonus: claimDiscordBonus,
   claim_server_bonus: claimServerBonus,
+  ...adminActions,
 };

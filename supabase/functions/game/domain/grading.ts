@@ -13,6 +13,11 @@ export function rollGrade(): number {
   return GEM_MINT_GRADE;
 }
 
+/** A slab of a chosen grade, not rolled: every subgrade equals the grade (a black label is a perfect 10). */
+export function plainSlab(cardId: string, grade: number, isBlackLabel: boolean): NewSlab {
+  return { cardId, grade, isBlackLabel, subgrades: { centering: grade, corners: grade, edges: grade, surface: grade } };
+}
+
 /** Grades a card: a random grade, and subgrades that stay close to it. */
 export function rollSlab(cardId: string): NewSlab {
   const grade = rollGrade();

@@ -1,5 +1,5 @@
 export type ErrorCode =
-  | "unauthorized" | "bad_request" | "server" | "busy" | "error"
+  | "unauthorized" | "forbidden" | "bad_request" | "server" | "busy" | "error"
   | "no_coins" | "no_gems" | "no_pack" | "no_plays" | "no_round"
   | "bad_card" | "bad_name" | "bad_price" | "missing" | "no_dup" | "not_owned"
   | "already" | "daily_taken" | "not_ready" | "no_reward" | "expired"

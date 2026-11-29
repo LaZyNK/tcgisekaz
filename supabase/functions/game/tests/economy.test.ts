@@ -1,4 +1,5 @@
 import { assert, assertEquals, assertNotEquals } from "@std/assert";
+import { adminActions } from "../actions/admin.ts";
 import { actions } from "../actions/index.ts";
 import { GRADES } from "../config/grading.ts";
 import { createSlabs } from "../repositories/slabs.ts";
@@ -345,7 +346,8 @@ dbTest("actions declared read-only change nothing in the database", async () => 
   const checksums = async () => Object.fromEntries(await Promise.all(tables.map(async (t) =>
     [t, (await sql`select md5(coalesce(string_agg(r::text, ',' order by r::text), '')) as sum from ${sql(t)} r`)[0].sum])));
 
-  const readOnlyActions = Object.entries(actions).filter(([, handler]) => handler.readOnly).map(([name]) => name);
+  // The admin ones refuse a player: admin.test.ts runs them as an admin
+  const readOnlyActions = Object.entries(actions).filter(([name, handler]) => handler.readOnly && !Object.hasOwn(adminActions, name)).map(([name]) => name);
   assert(readOnlyActions.includes("sync") && readOnlyActions.includes("market_browse"), readOnlyActions.join());
   const before = await checksums();
   for (const name of readOnlyActions) {

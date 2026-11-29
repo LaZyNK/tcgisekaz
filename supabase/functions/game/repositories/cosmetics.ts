@@ -67,6 +67,12 @@ export async function grantCosmetic(db: Db, playerId: string, cosmeticId: string
   return rows.length > 0;
 }
 
+/** False when the player did not own it. An equipped copy is unequipped by the cascade on `player_equipped_cosmetics`. */
+export async function revokeCosmetic(db: Db, playerId: string, cosmeticId: string): Promise<boolean> {
+  const rows = await db`delete from player_cosmetics where player_id = ${playerId} and cosmetic_id = ${cosmeticId} returning 1`;
+  return rows.length > 0;
+}
+
 export async function equipCosmetic(db: Db, playerId: string, slot: CosmeticSlot, cosmeticId: string): Promise<void> {
   await db`
     insert into player_equipped_cosmetics (player_id, slot, cosmetic_id) values (${playerId}, ${slot}, ${cosmeticId})

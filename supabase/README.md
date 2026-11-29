@@ -119,13 +119,40 @@ copy of a card), *listing* (market), *trade* (player to player), *escrow*, *play
 `players`, or `update players set role = 'admin' where username = '...'` in the SQL editor), and nowhere else:
 
 - the browser cannot touch `players` (row level security, no grant to `anon` / `authenticated`);
-- no action of the `game` function writes `role`: `updateProfile` only takes a fixed list of columns;
+- no action of the `game` function writes `role`: `updateProfile` and the admin `updatePlayer` only write a fixed list of columns;
 - a trigger (`players_guard_role`) refuses any change of role made by the function. The function connects with the same
   database role as the dashboard, so it marks each of its transactions with `set local tcg.caller = 'game'`
   (`TRANSACTION_CALLER` in `core/db.ts`) and the trigger rejects a role change that carries the marker.
 
 The role is read from the database at every request (the player's row is loaded for each action), so removing someone's
 admin role takes effect on their next request, not after the 30 s token cache.
+
+## Admin
+
+The `admin_*` actions (`actions/admin.ts`, with `repositories/admin.ts` and `services/admin.ts` below it) are the back-end of
+the site's admin section. Every one of them is registered through `adminOnly`, which refuses anyone whose `players.role` is
+not `admin` (`forbidden`) before the handler runs. The role is the one of the row the pipeline loaded for this request.
+A test lists every registered admin action and checks that a plain player is refused by all of them.
+
+| Action | Does |
+| --- | --- |
+| `admin_players` (read) | lists players, newest first, 25 per page; `query` matches part of a username, a Discord id or an exact player id |
+| `admin_player` (read) | the *sheet* of one player: account, stats, cards, slabs (200 at most, the total is given), cosmetics and the cosmetic catalog |
+| `admin_player_update` | wallet (`coins`, `gems`, `packs`), `username`, `bio`, `isPublic`. Not `role`: it is not in the list of columns that can be written |
+| `admin_card_give`, `admin_card_remove` | copies of a card (1 to 1000); removing more than the player has fails and changes nothing |
+| `admin_slab_give`, `admin_slab_remove` | a slab of a chosen grade (subgrades equal the grade; a black label is a 10); a removed slab is kept as recycled, like a player's own recycling |
+| `admin_cosmetic_give`, `admin_cosmetic_remove` | a cosmetic; removing an equipped one unequips it |
+
+Every write returns the player's sheet as it is afterwards. Things to know:
+
+- The target is locked together with the admin, in id order, like a trade. A player acting at the same moment waits
+  (their request then sees the change).
+- An admin editing their own account changes the in-memory `player` too: the pipeline answers with it and saves its
+  wallet at the end, so the edit would otherwise be undone by the same request.
+- Completing a card (its normal copy and the 11 grades) pays its diamonds as usual, to the player it belongs to at their
+  next request: the pipeline records completions for whoever makes the request.
+- Each write is logged (`{"event":"admin_action","admin":<id>,"action":...,"body":...}`, in the function's logs) with the
+  admin who made it. There is no audit table.
 
 ## Card images
 
@@ -186,6 +213,10 @@ optionally, `DB_PREPARE` (see [What a request waits for](#what-a-request-waits-f
 
 `migrations/20261129000300_market_browse_index.sql` (the index behind the marketplace's default view) can be applied
 before or after the function: the function is faster with it but works without.
+
+`migrations/20261129000400_player_role.sql` (the role of players, see [Roles](#roles)) can be applied before or after the
+function. Until it is applied nobody is an admin (the function reads no role, so every admin action says `forbidden`).
+Then make the first admin by hand in the dashboard.
 
 Rolling out the card images (in this order, so that nobody sees a broken image):
 
