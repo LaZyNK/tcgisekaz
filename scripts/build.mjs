@@ -1,10 +1,12 @@
-// Builds the public website into dist/: minifies the JS and CSS, then obfuscates the JS.
+// Builds the public website into dist/: minifies the JS and CSS, then obfuscates the JS, and versions their URLs in
+// index.html with a hash of their content (a deploy can never leave a browser with an old script on a new backend).
 //
 // The sources are classic browser scripts, not ES modules: cards.js, app.js, games.js and social.js share their
 // top-level names through the global scope, and some markup is generated with inline handlers
 // (onclick="recycleCard(...)"). Those names must survive the build, so no bundler is used (Vite only bundles modules
 // and would leave these scripts untouched).
 
+import { createHash } from "node:crypto";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,14 +49,15 @@ if (!scripts.length || !styles.length) throw new Error("index.html: no local scr
 
 await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
-await cp(join(root, "index.html"), join(dist, "index.html"));
 await cp(join(root, "assets"), join(dist, "assets"), { recursive: true });
 
 const kB = bytes => `${(bytes / 1000).toFixed(1)} kB`;
+const versions = new Map();   // built file -> hash of its content
 async function emit(file, source, built) {
   const target = join(dist, file);
   await mkdir(dirname(target), { recursive: true });
   await writeFile(target, built);
+  versions.set(file, createHash("sha256").update(built).digest("hex").slice(0, 10));
   const size = Buffer.byteLength(built);
   console.log(`${file.padEnd(12)} ${kB(Buffer.byteLength(source)).padStart(9)} -> ${kB(size).padStart(9)}  (gzip ${kB(gzipSync(built).length)})`);
 }
@@ -78,3 +81,12 @@ for (const file of styles) {
   const { code } = await transform(source, { loader: "css", minify: true });
   await emit(file, source, code);
 }
+
+// The hash replaces whatever "?v=" index.html carries, which therefore never needs a manual bump
+const versioned = html.replace(/((?:src|href)=")([^"?]+)(?:\?[^"]*)?"/g, (match, attribute, file) =>
+  versions.has(file) ? `${attribute}${file}?v=${versions.get(file)}"` : match);
+for (const [file, hash] of versions) {
+  if (!versioned.includes(`"${file}?v=${hash}"`)) throw new Error(`index.html: could not version ${file}`);
+}
+await writeFile(join(dist, "index.html"), versioned);
+console.log(`index.html   versioned ${[...versions].map(([file, hash]) => `${file}?v=${hash}`).join(" ")}`);
