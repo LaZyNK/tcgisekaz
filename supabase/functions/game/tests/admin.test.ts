@@ -361,6 +361,31 @@ dbTest("an admin creates a card that can be used at once, without an image until
   assertEquals((await catalogOf(admin)).find((c) => c.id === id)?.inUse, true);
 });
 
+dbTest("the browser can read the card catalog but cannot write to it, or to the cards table", async () => {
+  for (const role of ["anon", "authenticated"]) {
+    const as = <T>(work: (tx: typeof sql) => Promise<T>) => sql.begin(async (tx) => { await tx.unsafe(`set local role ${role}`); return await work(tx as unknown as typeof sql); });
+    const [{ n }] = await as((tx) => tx<{ n: number }[]>`select count(*)::int as n from card_catalog`);
+    assert(n > 0, role);
+    for (const statement of [
+      "update card_catalog set rarity = 'SEC'", "delete from card_catalog",
+      "insert into card_catalog (id, name, rarity, edition, emoji, bg) values ('999', 'x', 'C', 'E1', 'x', 'x')",
+      "update cards set rarity = 'SEC'", "delete from cards", "select count(*) from cards",
+    ]) {
+      const refused = await assertRejects(() => as((tx) => tx.unsafe(statement)), Error, "", `${role}: ${statement}`);
+      assertEquals(codeOf(refused), "42501", `${role}: ${statement}`);
+    }
+  }
+});
+
+dbTest("the browser roles can read four public views and nothing else in the schema", async () => {
+  const rows = await sql<{ grantee: string; table: string; privilege: string }[]>`
+    select grantee, table_name as "table", privilege_type as privilege from information_schema.role_table_grants
+    where grantee in ('anon', 'authenticated') and table_schema = 'public' order by 2, 1, 3`;
+  const views = ["card_catalog", "leaderboard", "monthly_leaderboard", "public_profiles"];
+  assertEquals(rows.map((r) => `${r.grantee} ${r.table} ${r.privilege}`),
+    views.flatMap((table) => ["anon", "authenticated"].map((grantee) => `${grantee} ${table} SELECT`)));
+});
+
 dbTest("an admin edits a card, and a creation or edit with a wrong value writes nothing", async () => {
   const { admin } = await setup();
   const id = await freeCardId();

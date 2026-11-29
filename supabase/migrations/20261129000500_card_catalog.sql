@@ -119,6 +119,9 @@ update public.cards set emoji = '💎', bg = 'linear-gradient(135deg, #1c1917, #
 create view public.card_catalog as
 select id, name, rarity, edition, series, coalesce(handmade, false) as handmade, emoji, bg from public.cards;
 
+-- Supabase grants every new view of public to these roles with all privileges, and a view over one table accepts writes:
+-- without the revoke, the public key found in the page could edit or delete any card.
+revoke all on public.card_catalog from anon, authenticated;
 grant select on public.card_catalog to anon, authenticated;
 
 -- 3. A card created from the admin section has no image until the upload script has run ----------------------------

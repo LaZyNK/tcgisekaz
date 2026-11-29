@@ -9,6 +9,10 @@ do $$ begin
   if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin; end if;
 end $$;
 
+-- Supabase grants every new table and view of `public` to these roles, with all privileges. A migration that creates one the
+-- browser may read must take the rest away itself (`revoke all`, then `grant select`): without this line the tests cannot tell.
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+
 create schema if not exists auth;
 create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
 create table if not exists auth.users (
