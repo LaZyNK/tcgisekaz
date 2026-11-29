@@ -228,4 +228,69 @@ dbTest("public views expose rankings without private identifiers", async () => {
   assertEquals((await sql`select 1 from public_profiles where username = (select username from players where id = ${p.id})`).length, 0);
 });
 
+dbTest("market: the default view lists other players' listings cheapest first, hides yours and honours the kind filter", async () => {
+  type Listing = { seller: string; price: number; kind: string; cardId: string; slab?: { grade: number } };
+  const seller = await newPlayer("Cheap"), viewer = await newPlayer("Browser");
+  await giveCards(seller.id, { T001: 1, T003: 1, T004: 1 });
+  await giveCards(viewer.id, { T002: 1 });
+  const uid = await giveSlab(seller.id, "T005", 8);
+  for (const cardId of ["T004", "T001", "T003"]) assert((await act(seller, "market_list", { kind: "card", cardId, qty: 1 })).ok);   // 70, 10, 25
+  assert((await act(seller, "market_list", { kind: "slab", uid, price: 20 })).ok);
+  assert((await act(viewer, "market_list", { kind: "card", cardId: "T002", qty: 1 })).ok);
+
+  const nameOf = async (id: string) => (await sql<{ username: string }[]>`select username from players where id = ${id}`)[0].username;
+  const [sellerName, viewerName] = [await nameOf(seller.id), await nameOf(viewer.id)];
+  const listingsOf = (reply: { result: { listings: Listing[] } }) => reply.result.listings.filter((l) => l.seller === sellerName);
+
+  const all = await act(viewer, "market_browse");
+  const listings: Listing[] = all.result.listings;
+  assertEquals(listingsOf(all as never).map((l) => l.price), [10, 20, 25, 70]);
+  assertEquals(listings.some((l) => l.seller === viewerName), false);
+  assertEquals(all.result.mine.length, 1);
+  assertEquals(listings.map((l) => l.price), listings.map((l) => l.price).sort((a, b) => a - b));
+
+  assertEquals(listingsOf(await act(viewer, "market_browse", { kind: "slab" }) as never).map((l) => l.kind), ["slab"]);
+  assertEquals(listingsOf(await act(viewer, "market_browse", { kind: "card" }) as never).map((l) => l.price), [10, 25, 70]);
+  const slab = listingsOf(all as never).find((l) => l.kind === "slab")!;
+  assertEquals([slab.slab!.grade, slab.cardId], [8, "T005"]);   // the slab's details come along
+});
+
+dbTest("trades list: only the newest 20 entries of a long history are returned, each with its items", async () => {
+  const a = await newPlayer("Hist"), b = await newPlayer("Hist");
+  await sql`insert into trades (proposer_id, recipient_id, status, created_at)
+    select ${a.id}, ${b.id}, 'declined', now() - (g || ' hours')::interval from generate_series(1, 25) g`;
+  await sql`insert into trade_cards (trade_id, side, card_id, quantity)
+    select t.id, s.side::trade_side, 'T001', 1 from trades t cross join (values ('offer'), ('want')) s(side) where t.proposer_id = ${a.id}`;
+
+  const { history } = (await act(a, "trades_list")).result;
+  assertEquals(history.length, 20);
+  assert(history.every((t: { offer: { cards: Record<string, number> }; want: { cards: Record<string, number> } }) => t.offer.cards.T001 === 1 && t.want.cards.T001 === 1));
+  const times = history.map((t: { created_at: Date }) => new Date(t.created_at).getTime());
+  assertEquals(times, [...times].sort((x, y) => y - x));   // newest first
+});
+
+dbTest("market: two buyers racing for the same listing, exactly one gets it and the seller is paid once", async () => {
+  const seller = await newPlayer("RaceSeller"), a = await newPlayer("RaceA"), b = await newPlayer("RaceB");
+  await giveCards(seller.id, { T004: 10 });
+  await setWallet(a.id, { coins: 10_000 });
+  await setWallet(b.id, { coins: 10_000 });
+  const sellerCoins = (await wallet(seller.id)).coins;
+  assert((await act(seller, "market_list", { kind: "card", cardId: "T004", qty: 10 })).ok);
+  const ids = (await sql<{ id: string }[]>`select id from market_listings where seller_id = ${seller.id} and status = 'active'`).map((r) => r.id);
+  assertEquals(ids.length, 10);
+
+  for (const id of ids) {
+    const outcomes = await Promise.all([act(a, "market_buy", { id }), act(b, "market_buy", { id })]);
+    assertEquals(outcomes.filter((o) => o.ok).length, 1, JSON.stringify(outcomes.map((o) => o.error)));
+    assertEquals(outcomes.find((o) => !o.ok)!.error, "not_found");
+  }
+
+  const copies = async (id: string) => ((await sql`select quantity from player_cards where player_id = ${id} and card_id = 'T004'`)[0]?.quantity ?? 0) as number;
+  const [ca, cb] = [await copies(a.id), await copies(b.id)];
+  assertEquals(ca + cb, 10);   // every copy ended up with exactly one buyer
+  assertEquals([(await wallet(a.id)).coins, (await wallet(b.id)).coins], [10_000 - 70 * ca, 10_000 - 70 * cb]);   // nobody paid twice
+  assertEquals((await wallet(seller.id)).coins, sellerCoins + 63 * 10);   // the seller was paid once per listing
+  assertEquals((await sql`select count(*)::int as n from market_listings where seller_id = ${seller.id} and status = 'sold'`)[0].n, 10);
+});
+
 finishTests();

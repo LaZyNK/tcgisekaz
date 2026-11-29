@@ -1,6 +1,9 @@
 import { assert, assertEquals, assertNotEquals } from "@std/assert";
+import { actions } from "../actions/index.ts";
 import { GRADES } from "../config/grading.ts";
-import { act, dbTest, finishTests, giveCards, giveSlab, newPlayer, seedCrops, setWallet, sql, wallet } from "./support.ts";
+import { createSlabs } from "../repositories/slabs.ts";
+import { parisDay } from "../utils/dates.ts";
+import { act, CARD_IDS, dbTest, finishTests, giveCards, giveSlab, newPlayer, seedCrops, setWallet, sql, wallet } from "./support.ts";
 
 dbTest("sync creates the player with the starting inventory, then loads it", async () => {
   const p = await newPlayer("Sync");
@@ -10,6 +13,36 @@ dbTest("sync creates the player with the starting inventory, then loads it", asy
   assertEquals([again.state.coins, again.state.gems, again.state.packs], [600, 100, 2]);
   assertEquals(again.result.pendingTrades, 0);
   assert(again.state.nextFreePackAt > Date.now());
+});
+
+dbTest("a request that changes nothing does not rewrite the player row", async () => {
+  const p = await newPlayer("Idle");
+  // xmin changes every time the row is rewritten
+  const version = async () => (await sql<{ v: string }[]>`select xmin::text as v from players where id = ${p.id}`)[0].v;
+  const before = await version();
+  await act(p, "sync");
+  await act(p, "quests_get");
+  assertEquals(await version(), before);
+
+  assertEquals((await act(p, "buy_pack")).state.packs, 3);
+  assertNotEquals(await version(), before);
+  assertEquals((await wallet(p.id)).packs, 3);
+});
+
+dbTest("a changed Discord identity is picked up, a missing one never erases the stored one", async () => {
+  const p = await newPlayer("Identity");
+  const stored = async () => (await sql<{ discordId: string | null; avatarUrl: string | null }[]>`
+    select discord_id, avatar_url from players where id = ${p.id}`)[0];
+  const as = (identity: { discordId?: string | null; avatarUrl?: string | null }) => ({ ...p.user, ...identity });
+
+  await act(as({ avatarUrl: "https://cdn.example/a.png" }), "sync");
+  assertEquals(await stored(), { discordId: p.user.discordId, avatarUrl: "https://cdn.example/a.png" });
+
+  await act(as({ discordId: null, avatarUrl: null }), "sync");
+  assertEquals(await stored(), { discordId: p.user.discordId, avatarUrl: "https://cdn.example/a.png" });
+
+  await act(as({ discordId: "d-renamed", avatarUrl: "https://cdn.example/b.png" }), "sync");
+  assertEquals(await stored(), { discordId: "d-renamed", avatarUrl: "https://cdn.example/b.png" });
 });
 
 dbTest("a guest's progress is imported once, and capped", async () => {
@@ -148,7 +181,7 @@ dbTest("daily bonus builds a streak and can only be taken once a day", async () 
   const first = await act(p, "claim_daily");
   assertEquals([first.result.gain, first.result.streak], [100, 1]);
   assertEquals((await act(p, "claim_daily")).error, "daily_taken");
-  await sql`update players set last_daily_on = (current_date - 1), daily_streak = 3 where id = ${p.id}`;
+  await sql`update players set last_daily_on = ${parisDay(-1)}::date, daily_streak = 3 where id = ${p.id}`;
   const next = await act(p, "claim_daily");
   assertEquals([next.result.streak, next.result.gain], [4, 100 + 25 * 3]);
 });
@@ -239,6 +272,86 @@ dbTest("betting wins or loses the stake", async () => {
   assertEquals((await act(p, "bet", { bet: 100, pick: 3 })).error, "bad_request");
   await setWallet(p.id, { coins: 5 });
   assertEquals((await act(p, "bet", { bet: 10, pick: 0 })).error, "no_coins");
+});
+
+dbTest("a guest with many graded cards is imported in one go, every value and the acquisition order kept", async () => {
+  const id = crypto.randomUUID();
+  await sql`insert into auth.users (id) values (${id})`;
+  const gradedCards = Array.from({ length: 110 }, (_, i) => ({
+    cardId: CARD_IDS[i % 6], grade: GRADES[i % GRADES.length], isBlackLabel: GRADES[i % GRADES.length] === 10 && i % 2 === 0,
+    subgrades: { centering: 1 + (i % 10), corners: 7.5, edges: 8, surface: 9.5 },
+  }));
+  const first = await act({ id, discordId: null, displayName: "Importer", avatarUrl: null }, "sync", { guest: { gradedCards } });
+  assert(first.ok && first.imported);
+  assertEquals(first.state.gradedCards.length, 110);
+
+  const rows = await sql<{ cardId: string; grade: number; blackLabel: boolean; centering: number; corners: number; edges: number; surface: number }[]>`
+    select card_id, grade, black_label, centering, corners, edges, surface from slabs where owner_id = ${id} order by acquired_at`;
+  // the same slabs, in the order they were given: later ones were acquired later
+  assertEquals([...rows], gradedCards.map((g) => ({
+    cardId: g.cardId, grade: g.grade, blackLabel: g.isBlackLabel, centering: g.subgrades.centering, corners: 7.5, edges: 8, surface: 9.5,
+  })));
+  assertEquals((await sql`select count(distinct uid)::int as n from slabs where owner_id = ${id}`)[0].n, 110);
+});
+
+dbTest("a certificate number that is already taken is redrawn for that slab only", async () => {
+  const p = await newPlayer("Certs");
+  await giveSlab(p.id, "T001", 5);
+  const [{ uid: taken }] = await sql<{ uid: string }[]>`select uid from slabs where owner_id = ${p.id}`;
+  // 1st slab hits an existing number, the 2nd and 3rd draw the same new one (only the 2nd keeps it), then all numbers are free
+  const queue = [taken, "SLAB-DUPONE", "SLAB-DUPONE", "SLAB-FRESH1", "SLAB-FRESH2"];
+  const slab = (grade: number) => ({ cardId: "T002", grade, isBlackLabel: false, subgrades: { centering: grade, corners: grade, edges: grade, surface: grade } });
+
+  const created = await sql.begin((tx) => createSlabs(tx, p.id, [slab(3), slab(4), slab(6)], () => queue.shift()!));
+  assertEquals(created.map((s) => s.grade), [3, 4, 6]);   // in the order given, whatever the attempt
+  assertEquals(new Set(created.map((s) => s.uid)).size, 3);
+  assertEquals(created[1].uid, "SLAB-DUPONE");
+  assertEquals((await sql`select count(*)::int as n from slabs where owner_id = ${p.id}`)[0].n, 4);
+  assertEquals(await sql.begin((tx) => createSlabs(tx, p.id, [])), []);   // nothing to create, nothing to ask the database
+});
+
+dbTest("a taken Discord name gets the first free suffix, ignoring case, even past the first 50 candidates", async () => {
+  // CROWD, CROWD1 ... CROWD55 are taken (stored in capitals)
+  for (const name of ["CROWD", ...Array.from({ length: 55 }, (_, i) => "CROWD" + (i + 1))]) {
+    const id = crypto.randomUUID();
+    await sql`insert into auth.users (id) values (${id})`;
+    await sql`insert into players (id, username, next_free_pack_at) values (${id}, ${name}, now())`;
+  }
+  const id = crypto.randomUUID();
+  await sql`insert into auth.users (id) values (${id})`;
+  await act({ id, discordId: null, displayName: "Crowd", avatarUrl: null }, "sync");
+  assertEquals((await sql`select username from players where id = ${id}`)[0].username, "Crowd56");
+});
+
+dbTest("accounts created at the same moment with the same Discord name all get their own username", async () => {
+  const users = await Promise.all(Array.from({ length: 6 }, async () => {
+    const id = crypto.randomUUID();
+    await sql`insert into auth.users (id) values (${id})`;
+    return { id, discordId: null, displayName: "Racer", avatarUrl: null };
+  }));
+  const results = await Promise.all(users.map((u) => act(u, "sync")));
+  assert(results.every((r) => r.ok && r.created));
+  const names = (await sql<{ username: string }[]>`select username from players where id = any(${users.map((u) => u.id)}::uuid[])`).map((r) => r.username);
+  assertEquals(new Set(names.map((n) => n.toLowerCase())).size, 6);
+  assert(names.every((n) => n.startsWith("Racer")));
+});
+
+dbTest("actions declared read-only change nothing in the database", async () => {
+  const p = await newPlayer("Reader");
+  await giveCards(p.id, { T001: 2, T004: 1 });
+  await giveSlab(p.id, "T004", 9);
+  const tables = (await sql<{ name: string }[]>`
+    select table_name as name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1`).map((t) => t.name);
+  const checksums = async () => Object.fromEntries(await Promise.all(tables.map(async (t) =>
+    [t, (await sql`select md5(coalesce(string_agg(r::text, ',' order by r::text), '')) as sum from ${sql(t)} r`)[0].sum])));
+
+  const readOnlyActions = Object.entries(actions).filter(([, handler]) => handler.readOnly).map(([name]) => name);
+  assert(readOnlyActions.includes("sync") && readOnlyActions.includes("market_browse"), readOnlyActions.join());
+  const before = await checksums();
+  for (const name of readOnlyActions) {
+    assert((await act(p, name)).ok, name);
+    assertEquals(await checksums(), before, `${name} changed the database`);
+  }
 });
 
 finishTests();
