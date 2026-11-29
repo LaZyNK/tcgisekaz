@@ -6,9 +6,23 @@ type Pool = postgres.Sql;
 
 const RETRYABLE = new Set(["40001", "40P01"]);   // serialization failure, deadlock
 
+/**
+ * A statement a connection has already prepared costs one round trip instead of two, which roughly halves what a
+ * request waits for. Only a direct connection or a session-mode pooler (port 5432) can keep prepared statements:
+ * behind a transaction-mode pooler (port 6543) they fail, so this stays off unless DB_PREPARE=true.
+ */
+function preparedStatements(url: string): boolean {
+  if (Deno.env.get("DB_PREPARE") !== "true") return false;
+  if (new URL(url).port === "6543") {
+    console.warn("DB_PREPARE ignored: port 6543 is a transaction-mode pooler, which cannot keep prepared statements");
+    return false;
+  }
+  return true;
+}
+
 export function connect(url: string): Pool {
   return postgres(url, {
-    prepare: false,                      // required behind Supabase's pooler
+    prepare: preparedStatements(url),
     max: 3,
     idle_timeout: 20,
     connect_timeout: 10,
