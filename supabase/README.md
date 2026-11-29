@@ -146,6 +146,7 @@ A test lists every registered admin action and checks that a plain player is ref
 | `admin_cosmetic_give`, `admin_cosmetic_remove` | a cosmetic; removing an equipped one unequips it |
 | `admin_catalog` (read) | every card of the catalog, with whether its image is uploaded and whether anybody holds it |
 | `admin_catalog_card_create`, `_update`, `_delete` | a card is saved whole; each returns the catalog as it is afterwards |
+| `admin_card_image_prepare` (read), `admin_card_image_commit` | the two steps of an art upload, see [Uploading the art from the admin section](#uploading-the-art-from-the-admin-section) |
 
 Every write returns the player's sheet as it is afterwards. Things to know:
 
@@ -202,16 +203,43 @@ shows it.
   the placeholder (emoji and gradient). The collection still hides cards that are not owned, whatever is revealed.
 - **Mini-games.** The browser never gets the card to guess: `game_start` returns a pre-rendered crop under a random
   name (`pixel:<cells>` or `zoom:<fraction>:<x>:<y>`, see `domain/crops.ts`) and not even the card id. Crops are rendered
-  once, by the upload script, so the function does no image processing. The zoom window sits on a 3 x 3 grid of positions.
+  once, when the art is uploaded (by the admin's browser or by the script), so the function does no image processing. The
+  zoom window sits on a 3 x 3 grid of positions.
   After the answer, the full image is only drawn if the player holds the card.
 - **Visitors and guests** have no server session, so they get no images: placeholders everywhere, and no Pixel / Zoom.
 
-A card has no image until the upload script has run: `card_images.uploaded_at` stays null, the function sends no URL for it
+A card has no image until its art is uploaded: `card_images.uploaded_at` stays null, the function sends no URL for it
 and the browser draws its emoji and gradient (and the card is left out of Pixel / Zoom, which need the crops).
 
-Adding a card: create it in the admin section (or insert it into `cards`; a trigger assigns its file name), put
-`<card id>.webp` (512 x 512) in a local folder and run the upload script. It uploads the missing images, renders the
-missing crops, sets `uploaded_at` once the image is in the bucket, and can be run again safely:
+### Uploading the art from the admin section
+
+On the Cards screen an admin chooses a picture, for a new card in its form or later with "Ajouter l'image" / "Changer
+l'image". The function never carries or processes a file; the work is split like this:
+
+1. `admin_card_image_prepare` returns a plan: a new random file name for the image and for each of the 41 crops the games
+   need (`allCrops()`), each with a signed upload token (`createSignedUploadUrl`: it lets the browser create that one file,
+   and nothing else). Nothing is written.
+2. The browser (`admin.js`) turns the picture into a 512 x 512 WebP (a WebP of exactly that size, animated or not, is sent
+   as it is; anything else is cropped around its centre and converted), renders the crops on a canvas (a pixel crop is a few
+   colour blocks, lossless where the browser can; a zoom crop is a window at one of the fixed positions) and uploads all 42
+   files straight to Storage with the supabase-js client and the public key. It needs a browser that can encode WebP
+   (Chrome, Firefox; not Safari) unless the file already is a 512 x 512 WebP.
+3. `admin_card_image_commit` checks that every file is in Storage (`info`: a WebP, a plausible size) and that the files
+   are exactly the set the games need, then points the card at them in one go: the new image path, `uploaded_at`, and the
+   whole set of crops replaced. If anything is wrong the card is left as it was.
+
+The bucket limits (WebP only, 5 MB for an image, 512 kB for a crop) apply to signed uploads too, and the public key alone
+cannot write. Every upload takes new names, so a replaced image does not keep the URL browsers cached for a year; the old
+files stay in the bucket, and so do the files of an upload that failed halfway (nothing points at them): delete them from the
+dashboard if needed. The crops rendered by the browser are the same crops as the script's (same sizes, same windows) but not
+byte-identical to them: a canvas does the scaling. The admin sees the art of every card in the Cards screen (the catalog responses reveal it).
+
+### Uploading with the script
+
+The script is still the way to load many images at once. Adding a card this way: create it in the admin section (or insert
+it into `cards`; a trigger assigns its file name), put `<card id>.webp` (512 x 512) in a local folder and run the script. It
+uploads the missing images, renders the missing crops, sets `uploaded_at` once the image is in the bucket, and can be run
+again safely:
 
 ```sh
 cd supabase/scripts
