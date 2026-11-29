@@ -29,8 +29,11 @@ Dependencies only point downwards: `actions → services → repositories → co
 `core/pipeline.ts` runs every request the same way, in one transaction:
 
 1. load the caller's `players` row `FOR UPDATE` (creates it on the first request, importing a guest's progress on `sync`);
-2. run the action inside a savepoint. A `GameError` rolls the action back and returns the unchanged state;
-3. settle what all actions share: pay newly completed cards, save the wallet, consume notifications;
+2. run the action inside a savepoint. A `GameError` rolls the action back and returns the unchanged state. Handlers
+   declared `readOnly` (`core/context.ts`) have no savepoint: they write nothing, so there is nothing to roll back;
+3. settle what all actions share, as one batch of statements: record newly completed cards (their diamonds are credited
+   right after), save the wallet (only when it changed: the browser polls `sync` every minute), consume notifications,
+   and load the state and the images to return;
 4. return `{ ok, state, result, received, ... }`.
 
 Locking the player row serializes a player's own actions, so there is no optimistic retry loop. Actions involving
@@ -39,6 +42,29 @@ each other at the same moment is detected by Postgres and the loser is replayed 
 
 The player's wallet (`coins`, `gems`, `packs`...) is mutated in memory by handlers and written once at the end.
 Everything else is written through repositories.
+
+### What a request waits for
+
+Almost all of a request's time is round trips to the database, not queries: the Edge Function and Postgres are
+separate machines. Measured with a proxy that adds 3 ms of latency (`prepare: false`, as in `core/db.ts`):
+
+- a statement with parameters costs **two** round trips (the driver first asks Postgres for the parameter types), one
+  without parameters costs one. Statements sent together (`Promise.all`) are pipelined, which is cheaper than one
+  after the other (5 queries: 6 round trips instead of 10);
+- so when writing a handler: send independent statements together, merge steps that are only separated by habit, and
+  never loop over `await`ed statements (import a guest's 120 slabs in one `insert ... select from unnest(...)`, as
+  `createSlabs` does). Keep a sequence only where one statement needs another's result or the order is part of the
+  rules (a slab leaves its owner for escrow *then* goes to the buyer);
+- mark a handler that never writes with `readOnly(...)` in `actions/index.ts`. A test checks that none of them
+  changes any table.
+
+Prepared statements make a statement the connection has already run cost one round trip instead of two (a request
+goes from about 16 round trips to 5). They need a direct connection or a session-mode pooler (port 5432); a
+transaction-mode pooler (port 6543) cannot keep them. They are off unless the secret `DB_PREPARE=true` is set, and
+refused on port 6543. If requests start failing with `prepared statement ... does not exist`, remove the secret.
+
+A token the Auth service has validated is trusted for 30 s (`TOKEN_TRUST_MS` in `core/auth.ts`) instead of being
+checked on every request, so a revoked or banned session can keep playing for up to that long.
 
 ## Data model
 
@@ -122,13 +148,19 @@ SUPABASE_DB_URL=postgres://postgres:pw@localhost:54329/tcg_test deno task test
 deno task check
 ```
 
+The suite is not idempotent (the market is shared state): rebuild the database with `test_database.sh` before every run.
+
 Without `SUPABASE_DB_URL` the integration tests are skipped. The image maths of the upload script is tested with
 `cd supabase/scripts && deno task test`.
 
 ## Deploying
 
 The Edge Function is not part of the GitHub workflow (which only ships the static site). It reads `SUPABASE_DB_URL`
-(provided by Supabase), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (auth check only) and `DISCORD_BOT_TOKEN`.
+(provided by Supabase), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (auth check only), `DISCORD_BOT_TOKEN` and,
+optionally, `DB_PREPARE` (see [What a request waits for](#what-a-request-waits-for)).
+
+`migrations/20261129000300_market_browse_index.sql` (the index behind the marketplace's default view) can be applied
+before or after the function: the function is faster with it but works without.
 
 Rolling out the card images (in this order, so that nobody sees a broken image):
 
