@@ -48,7 +48,7 @@ const replaces = (incoming: string | null, stored: string | null) => incoming !=
 
 /**
  * Loads (and locks) the caller's player, creating it on the first request.
- * A guest's offline progress is imported only when the account is created by a `sync`.
+ * A guest's offline progress is imported only when the account is created by a `sync` or a `login`.
  */
 export async function loadOrCreatePlayer(db: Db, user: AuthUser, action: string, body: Record<string, unknown>, cards: CardCatalog): Promise<Onboarding> {
   const existing = await lockPlayer(db, user.id);
@@ -60,7 +60,7 @@ export async function loadOrCreatePlayer(db: Db, user: AuthUser, action: string,
     return { player: existing, created: false, imported: false };
   }
 
-  const imported = action === "sync" && isRecord(body.guest);
+  const imported = (action === "sync" || action === "login") && isRecord(body.guest);
   const start = imported ? sanitizeGuestImport(body.guest, cards) : freshInventory();
   const names = usernameCandidates(user);
   // The Discord name is almost always free, so it is tried alone first. Only when it is taken do we look for a free name

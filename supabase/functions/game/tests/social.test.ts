@@ -1,4 +1,5 @@
 import { assert, assertEquals } from "@std/assert";
+import { DISCORD_LOGIN_BONUS } from "../config/economy.ts";
 import { act, dbTest, finishTests, giveCards, giveSlab, newPlayer, setWallet, sql, wallet } from "./support.ts";
 
 const slabUidsOf = async (id: string) => (await sql<{ uid: string }[]>`select uid from slabs where owner_id = ${id} order by uid`).map((r) => r.uid);
@@ -291,6 +292,41 @@ dbTest("market: two buyers racing for the same listing, exactly one gets it and 
   assertEquals([(await wallet(a.id)).coins, (await wallet(b.id)).coins], [10_000 - 70 * ca, 10_000 - 70 * cb]);   // nobody paid twice
   assertEquals((await wallet(seller.id)).coins, sellerCoins + 63 * 10);   // the seller was paid once per listing
   assertEquals((await sql`select count(*)::int as n from market_listings where seller_id = ${seller.id} and status = 'sold'`)[0].n, 10);
+});
+
+dbTest("login creates the account, claims the Discord bonus once and brings the badge data, in one request", async () => {
+  const id = crypto.randomUUID();
+  await sql`insert into auth.users (id) values (${id})`;
+  const user = { id, discordId: "d-" + id, displayName: "Logger", avatarUrl: null };
+
+  const first = await act(user, "login", { guest: { coins: 1000, gems: 5, packs: 1 } });
+  assert(first.ok && first.created && first.imported, JSON.stringify(first.error));
+  assertEquals(first.result.bonus, { status: "ok", ...DISCORD_LOGIN_BONUS });
+  assertEquals([first.state.coins, first.state.gems], [1000 + DISCORD_LOGIN_BONUS.coins, 5 + DISCORD_LOGIN_BONUS.gems]);
+  assertEquals([first.result.pendingTrades, first.result.quests.daily.length > 0, first.result.quests.weekly.length > 0], [0, true, true]);
+  assert(Array.isArray(first.result.achievements) && first.result.achievements.length > 0);
+  assertEquals(first.state.discordBonus, true);
+
+  const second = await act(user, "login");
+  assertEquals([second.created, second.result.bonus.status, second.state.coins], [false, "already", first.state.coins]);
+});
+
+dbTest("login without a Discord identity has no bonus and does not fail", async () => {
+  const id = crypto.randomUUID();
+  await sql`insert into auth.users (id) values (${id})`;
+  const r = await act({ id, discordId: null, displayName: "NoDiscord", avatarUrl: null }, "login");
+  assert(r.ok);
+  assertEquals(r.result.bonus, null);
+  assertEquals(r.state.coins, 600);
+});
+
+dbTest("progression_get and trade_hub return what the quests tab and the trade tab each need", async () => {
+  const p = await newPlayer("Hub");
+  const progression = (await act(p, "progression_get")).result;
+  assert(progression.quests.daily.length > 0 && progression.achievements.length > 0);
+  const hub = (await act(p, "trade_hub")).result;
+  assertEquals(Object.keys(hub.trades).sort(), ["history", "incoming", "outgoing"]);
+  assert(Array.isArray(hub.market.listings) && Array.isArray(hub.market.mine) && typeof hub.market.taxPct === "number");
 });
 
 finishTests();

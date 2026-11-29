@@ -7,12 +7,16 @@ import { bet, gameAnswer, gameStart } from "./minigames.ts";
 import { buyPack, claimDaily, freePack, openPack, skipTimer } from "./packs.ts";
 import { monthlyBoard, claimMonthly, profileGet, setProfile } from "./profile.ts";
 import { achievementsGet, claimAchievement, claimQuest, questsGet } from "./progression.ts";
+import { login, progressionGet, tradeHub } from "./session.ts";
 import { sync } from "./sync.ts";
 import { tradeAccept, tradeCancel, tradeDecline, tradePropose, tradesList } from "./trading.ts";
 
 /** Every action the browser can ask for, by the name it sends. `readOnly` ones never write (see core/context.ts). */
 export const actions: Record<string, ActionHandler> = {
   sync: readOnly(sync),
+  login,
+  progression_get: readOnly(progressionGet),
+  trade_hub: tradeHub,
   buy_pack: buyPack,
   free_pack: freePack,
   skip_timer: skipTimer,
