@@ -65,7 +65,7 @@ async function cosmeticOf({ db, body }: ActionContext) {
 }
 
 function targetIdOf({ body }: ActionContext): string {
-  const id = text(body.playerId);
+  const id = text(body.playerId).toLowerCase();   // a uuid is accepted in any case, and compared as text with the admin's own
   if (!isUuid(id)) fail("bad_request", "Identifiant de joueur invalide.");
   return id;
 }

@@ -212,6 +212,14 @@ dbTest("an admin editing their own account sees the change in the answer, and it
   assertEquals((await act(admin, "sync")).state.coins, 4242);
 });
 
+dbTest("an admin's own id is recognised whatever its letter case", async () => {
+  const { admin } = await setup();
+  const r = await act(admin, "admin_player_update", { playerId: admin.id.toUpperCase(), coins: 4343 });
+  assert(r.ok, r.message);
+  assertEquals(r.state.coins, 4343);   // the answer is built from the in-memory player
+  assertEquals((await act(admin, "sync")).state.coins, 4343);
+});
+
 dbTest("an edit is refused when a value or the player is wrong, and then nothing is written", async () => {
   const { admin, target } = await setup();
   const other = await newPlayer("Taken");
