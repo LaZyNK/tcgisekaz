@@ -77,6 +77,9 @@ dbTest("card image: banners sold in the shop are previewed to everyone", async (
   await sql`insert into cards (id, name, rarity, edition, series, handmade) values ('091', 'Banner Image', 'R', 'E4', 'isekaz', false) on conflict do nothing`;
   try {
     const p = await newPlayer("Banner");
+    // The card was just created: its file is not uploaded, so no URL is handed out yet
+    assertEquals(shownCards(await act(p, "sync")), []);
+    await sql`update card_images set uploaded_at = now() where card_id = '091'`;
     const view = await act(p, "sync");
     assertEquals(shownCards(view), ["091"]);
     assertEquals(view.images["091"], BASE + await pathOf("091"));

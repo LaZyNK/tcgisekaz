@@ -8,7 +8,7 @@
 // already in the bucket and crops already rendered are skipped. To replace the image of a card, give it a new file
 // name first (the old one may stay cached by browsers for a year):
 //   delete from card_crops where card_id = '012';
-//   update card_images set path = gen_random_uuid()::text || '.webp' where card_id = '012';
+//   update card_images set path = gen_random_uuid()::text || '.webp', uploaded_at = null where card_id = '012';
 import { createClient } from "@supabase/supabase-js";
 import { decode, encode } from "@jsquash/webp";
 import postgres from "postgres";
@@ -99,6 +99,8 @@ try {
       await upload(CARD_IMAGES_BUCKET, path, bytes);
       images++;
     }
+    // After the upload, never before: the function hands out the URL of a card only once this is set
+    await sql`update card_images set uploaded_at = coalesce(uploaded_at, now()) where card_id = ${cardId}`;
     const rendered = await renderMissingCrops(cardId, bytes);
     crops += rendered;
     console.log(`${cardId}: ${stored.has(path) ? "image already there" : "image uploaded"}, ${rendered} crops rendered`);

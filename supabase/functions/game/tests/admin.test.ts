@@ -1,15 +1,24 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { adminActions, adminOnly } from "../actions/admin.ts";
+import { parseCard } from "../domain/catalog.ts";
 import { COMPLETE_CARD_GEMS } from "../config/economy.ts";
 import { GRADES } from "../config/grading.ts";
 import type { ActionContext } from "../core/context.ts";
 import { inTransaction } from "../core/db.ts";
 import { GameError } from "../core/errors.ts";
-import { act, dbTest, finishTests, giveCards, giveSlab, makeAdmin, newPlayer, type Response, sql, wallet } from "./support.ts";
+import { act, dbTest, finishTests, giveCards, giveSlab, makeAdmin, newPlayer, type Response, sql, type TestPlayer, wallet } from "./support.ts";
 
 // The admin log lines are collected here instead of flooding the test output
 const logged: string[] = [];
 console.info = (line: string) => { logged.push(line); };
+
+/** A valid card of the catalog, as the admin form sends it. */
+const CARD = { id: "900", name: "Dragon d'Essai", rarity: "R" as const, edition: "E1", emoji: "🐉", bg: "linear-gradient(135deg, #7f1d1d, #dc2626)", handmade: false };
+const catalogOf = async (admin: TestPlayer) => (await act(admin, "admin_catalog")).result.cards as { id: string; [k: string]: unknown }[];
+/** The database keeps the cards of earlier runs: each test takes the first id nobody uses. */
+const freeCardId = async () => (await sql<{ id: string }[]>`
+  select lpad(g::text, 3, '0') as id from generate_series(200, 899) g
+  where not exists (select 1 from cards where id = lpad(g::text, 3, '0')) limit 1`)[0].id;
 
 const roleOf = async (id: string) => (await sql<{ role: string }[]>`select role from players where id = ${id}`)[0].role;
 const codeOf = (e: unknown) => (e as { code?: string }).code;
@@ -92,6 +101,10 @@ dbTest("every admin action refuses a plain player and changes nothing", async ()
     admin_slab_remove: { playerId: target.id, uid: "whatever" },
     admin_cosmetic_give: { playerId: target.id, cosmeticId: "frame:gold" },
     admin_cosmetic_remove: { playerId: target.id, cosmeticId: "frame:gold" },
+    admin_catalog: {},
+    admin_catalog_card_create: { ...CARD, id: "901" },
+    admin_catalog_card_update: { ...CARD, id: "T001" },
+    admin_catalog_card_delete: { id: "T001" },
   };
   assertEquals(Object.keys(bodies).sort(), Object.keys(adminActions).sort(), "a new admin action needs a case here");
   const before = { target: await wallet(target.id), user: await wallet(user.id) };
@@ -297,6 +310,103 @@ dbTest("an admin gives and takes cosmetics, which unequips a taken one", async (
   const notOwned = await act(admin, "admin_cosmetic_remove", { playerId: target.id, cosmeticId: "frame:gold" });
   assertEquals([notOwned.ok, notOwned.error], [false, "not_owned"]);
   assertEquals((await act(admin, "admin_cosmetic_give", { playerId: target.id, cosmeticId: "frame:nope" })).error, "bad_request");
+});
+
+// ---- Catalog ----------------------------------------------------------------------------------------------------
+
+Deno.test("a card is read from a body: the series follows the edition, the rest is checked strictly", () => {
+  const ok = (body: Record<string, unknown>) => { const r = parseCard({ ...CARD, ...body }); assert("card" in r, JSON.stringify(r)); return r.card; };
+  const refused = (body: Record<string, unknown>) => assert("error" in parseCard({ ...CARD, ...body }), JSON.stringify(body));
+
+  assertEquals(ok({}), { ...CARD, series: null });
+  assertEquals(ok({ edition: "E4", handmade: true }).series, "ISEKAZ");
+  assertEquals(ok({ edition: "E4" }).handmade, false);
+  assertEquals(ok({ id: " 042 ", name: "  Fée des Tempêtes ", bg: "linear-gradient(135deg, #0F172A, #22D3EE)", emoji: " 🛡️ " }),
+    { ...CARD, id: "042", name: "Fée des Tempêtes", bg: "linear-gradient(135deg, #0f172a, #22d3ee)", emoji: "🛡️", series: null });
+  ok({ name: "Héros & Héroïne au Bouclier" });
+  ok({ name: "Omega, l'Esprit Machine" });
+  ok({ emoji: "🧑\u200d🚀" });   // an emoji made of several, joined
+
+  for (const id of ["12", "1234", "T001", "abc", "", "0 1"]) refused({ id });
+  for (const name of ["", " ", "<b>x</b>", 'Say "hi"', "a`b", "a\\b", "x".repeat(61), "-start", "tab\tname", "a;b", "<script>alert(1)</script>"]) refused({ name });
+  for (const rarity of ["X", "c", "", undefined]) refused({ rarity });
+  for (const edition of ["E5", "e1", "", undefined]) refused({ edition });
+  refused({ handmade: true });   // only in E4
+  for (const emoji of ["", "a", "ab", "🐉x", "<img>", "🐉".repeat(17), "1"]) refused({ emoji });
+  for (const bg of ["red", "url(x)", "linear-gradient(135deg, red, blue)", "linear-gradient(135deg, #fff, #000)",
+    "linear-gradient(135deg, #000000, #ffffff); color: red", "linear-gradient(135deg, #000000, #ffffff)\"", "", undefined]) refused({ bg });
+});
+
+dbTest("an admin creates a card that can be used at once, without an image until it is uploaded", async () => {
+  const { admin, target } = await setup();
+  const id = await freeCardId();
+  const created = await act(admin, "admin_catalog_card_create", { ...CARD, id });
+  assert(created.ok, created.message);
+  const card = created.result.cards.find((c: { id: string }) => c.id === id);
+  assertEquals(card, { ...CARD, id, series: null, hasImage: false, inUse: false });
+  assert(created.result.cards.length >= 10);   // the whole catalog comes back
+
+  // The server's cache of the catalog was dropped: the card can be given right now
+  assert((await act(admin, "admin_card_give", { playerId: target.id, cardId: id, quantity: 2 })).ok);
+  assertEquals((await act(target, "sync")).images[id], undefined);   // no file yet: no URL, the browser draws the emoji
+  await sql`update card_images set uploaded_at = now() where card_id = ${id}`;
+  assertEquals(typeof (await act(target, "sync")).images[id], "string");
+
+  // The browser reads the catalog from a public view, guests included
+  const [seen] = await sql.begin(async (tx) => {
+    await tx`set local role anon`;
+    return tx<{ name: string; emoji: string; bg: string; handmade: boolean }[]>`select name, emoji, bg, handmade from card_catalog where id = ${id}`;
+  });
+  assertEquals(seen, { name: CARD.name, emoji: CARD.emoji, bg: CARD.bg, handmade: false });
+  assertEquals((await catalogOf(admin)).find((c) => c.id === id)?.inUse, true);
+});
+
+dbTest("an admin edits a card, and a creation or edit with a wrong value writes nothing", async () => {
+  const { admin } = await setup();
+  const id = await freeCardId();
+  assert((await act(admin, "admin_catalog_card_create", { ...CARD, id })).ok);
+  const before = (await catalogOf(admin)).find((c) => c.id === id);
+
+  const edited = await act(admin, "admin_catalog_card_update", { ...CARD, id, name: "Renamed", rarity: "SEC", edition: "E4", handmade: true, emoji: "🛡️" });
+  assert(edited.ok, edited.message);
+  const after = edited.result.cards.find((c: { id: string }) => c.id === id);
+  assertEquals([after.name, after.rarity, after.edition, after.series, after.handmade, after.emoji], ["Renamed", "SEC", "E4", "ISEKAZ", true, "🛡️"]);
+
+  for (const bad of [{ name: "<b>" }, { rarity: "ZZ" }, { bg: "red" }, { edition: "E1", handmade: true }]) {
+    const r = await act(admin, "admin_catalog_card_update", { ...CARD, id, ...bad });
+    assertEquals([JSON.stringify(bad), r.ok, r.error], [JSON.stringify(bad), false, "bad_request"]);
+  }
+  assertEquals((await catalogOf(admin)).find((c) => c.id === id), after);
+
+  const missing = await act(admin, "admin_catalog_card_update", { ...CARD, id: await freeCardId().then((n) => String(Number(n) + 50)) });
+  assertEquals([missing.ok, missing.error], [false, "not_found"]);
+  const duplicate = await act(admin, "admin_catalog_card_create", { ...CARD, id });
+  assertEquals([duplicate.ok, duplicate.error], [false, "already"]);
+  assertEquals((await catalogOf(admin)).find((c) => c.id === id), after);
+  assert(before !== undefined);
+});
+
+dbTest("an unused card can be deleted, a card somebody holds cannot", async () => {
+  const { admin, target } = await setup();
+  const free = await freeCardId();
+  assert((await act(admin, "admin_catalog_card_create", { ...CARD, id: free })).ok);
+  const held = String(Number(free) + 1).padStart(3, "0");
+  assert((await act(admin, "admin_catalog_card_create", { ...CARD, id: held })).ok);
+  assert((await act(admin, "admin_card_give", { playerId: target.id, cardId: held, quantity: 1 })).ok);
+
+  const gone = await act(admin, "admin_catalog_card_delete", { id: free });
+  assert(gone.ok, gone.message);
+  assert(!gone.result.cards.some((c: { id: string }) => c.id === free));
+  assertEquals((await sql`select 1 from card_images where card_id = ${free}`).length, 0);   // its file name goes with it
+
+  const refused = await act(admin, "admin_catalog_card_delete", { id: held });
+  assertEquals([refused.ok, refused.error], [false, "unavailable"]);
+  assert((await catalogOf(admin)).some((c) => c.id === held));
+  assertEquals((await wallet(admin.id)).coins, 600);   // the failed attempt left no trace
+
+  assertEquals((await act(admin, "admin_catalog_card_delete", { id: free })).error, "not_found");
+  assert((await act(admin, "admin_card_remove", { playerId: target.id, cardId: held, quantity: 1 })).ok);
+  assert((await act(admin, "admin_catalog_card_delete", { id: held })).ok);   // nobody holds it any more
 });
 
 dbTest("admin changes are logged with who made them, reads and refused requests are not", async () => {

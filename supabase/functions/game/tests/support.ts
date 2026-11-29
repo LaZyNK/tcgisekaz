@@ -41,6 +41,7 @@ if (DB_URL) {
   for (const [id, name, rarity, edition, series, handmade] of CARDS) {
     await sql`insert into cards (id, name, rarity, edition, series, handmade) values (${id}, ${name}, ${rarity}, ${edition}, ${series}, ${handmade}) on conflict do nothing`;
   }
+  await sql`update card_images set uploaded_at = now() where card_id = any(${CARD_IDS}::text[]) and uploaded_at is null`;
   await seedCrops();
 }
 

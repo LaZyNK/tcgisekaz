@@ -6,9 +6,11 @@ import { BIO_MAX_LENGTH, USERNAME_PATTERN } from "../config/social.ts";
 import { type ActionContext, type ActionHandler, readOnly } from "../core/context.ts";
 import type { Db } from "../core/db.ts";
 import { fail } from "../core/errors.ts";
+import { type CardFields, parseCard } from "../domain/catalog.ts";
 import { plainSlab } from "../domain/grading.ts";
 import type { Card } from "../domain/types.ts";
 import { type AdminPlayerPatch, findPlayerForAdmin, searchPlayers, updatePlayer } from "../repositories/admin.ts";
+import { deleteCard, insertCard, invalidateCatalog, listCatalog, updateCard } from "../repositories/cards.ts";
 import { addCards, removeCards } from "../repositories/collection.ts";
 import { findCosmetic, grantCosmetic, revokeCosmetic } from "../repositories/cosmetics.ts";
 import { lockPlayers } from "../repositories/players.ts";
@@ -162,6 +164,47 @@ const removeCosmetic: ActionHandler = async (ctx) => {
   return sheetOf(ctx.db, id);
 };
 
+// ---- Catalog. Each returns the whole catalog as it is afterwards ---------------------------------------------------
+
+function cardFieldsOf({ body }: ActionContext): CardFields {
+  const parsed = parseCard(body);
+  if ("error" in parsed) fail("bad_request", parsed.error);
+  return parsed.card;
+}
+
+const isForeignKeyViolation = (e: unknown) => (e as { code?: string }).code === "23503";
+
+const catalogList: ActionHandler = async ({ db }) => ({ cards: await listCatalog(db) });
+
+const catalogCreateCard: ActionHandler = async (ctx) => {
+  const card = cardFieldsOf(ctx);
+  try {
+    await insertCard(ctx.db, card);
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") fail("already", "Cet identifiant de carte existe déjà.");
+    throw e;
+  }
+  invalidateCatalog();
+  return catalogList(ctx);
+};
+
+const catalogUpdateCard: ActionHandler = async (ctx) => {
+  if (!(await updateCard(ctx.db, cardFieldsOf(ctx)))) fail("not_found", "Carte introuvable.");
+  invalidateCatalog();
+  return catalogList(ctx);
+};
+
+const catalogDeleteCard: ActionHandler = async (ctx) => {
+  try {
+    if (!(await deleteCard(ctx.db, text(ctx.body.id)))) fail("not_found", "Carte introuvable.");
+  } catch (e) {
+    if (isForeignKeyViolation(e)) fail("unavailable", "Cette carte est possédée, échangée, en vente ou en jeu : elle ne peut pas être supprimée.");
+    throw e;
+  }
+  invalidateCatalog();
+  return catalogList(ctx);
+};
+
 // ---- Registration -----------------------------------------------------------------------------------------------
 
 /**
@@ -187,6 +230,10 @@ const handlers: Record<string, ActionHandler> = {
   admin_slab_remove: removeSlab,
   admin_cosmetic_give: giveCosmetic,
   admin_cosmetic_remove: removeCosmetic,
+  admin_catalog: readOnly(catalogList),
+  admin_catalog_card_create: catalogCreateCard,
+  admin_catalog_card_update: catalogUpdateCard,
+  admin_catalog_card_delete: catalogDeleteCard,
 };
 
 /** Only registered through `adminOnly`, so no admin action can exist without the role check. */

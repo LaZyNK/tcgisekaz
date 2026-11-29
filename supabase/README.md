@@ -105,8 +105,10 @@ Design decisions worth knowing:
 - **Recycled slabs are kept** (`recycled_at`, no owner) so trade history and listings never point at a deleted row.
 - **Rankings are computed**, not cached by a trigger: `player_progress` derives score and level from the inventory.
   If the leaderboard becomes slow, turn it into a materialized view.
-- **Catalogs.** Cards and cosmetics are rows (cached 60 s). Achievements and quests stay in code because they carry
-  progress functions; only their claims are stored. Adding a cosmetic needs a migration.
+- **Catalogs.** Cards and cosmetics are rows (cached 60 s). Cards are managed from the admin section, and the browser
+  loads them from the public `card_catalog` view (`cards.js` is only the copy it shows when that request fails).
+  Achievements and quests stay in code because they carry progress functions; only their claims are stored. Adding a
+  cosmetic needs a migration.
 - **Browser compatibility.** `services/state.ts` and `services/profile-view.ts` keep the response shapes the browser
   already consumes (`gradedCards`, `games`, snake_case profiles), so the front-end does not change.
 
@@ -142,6 +144,8 @@ A test lists every registered admin action and checks that a plain player is ref
 | `admin_card_give`, `admin_card_remove` | copies of a card (1 to 1000); removing more than the player has fails and changes nothing |
 | `admin_slab_give`, `admin_slab_remove` | a slab of a chosen grade (subgrades equal the grade; a black label is a 10); a removed slab is kept as recycled, like a player's own recycling |
 | `admin_cosmetic_give`, `admin_cosmetic_remove` | a cosmetic; removing an equipped one unequips it |
+| `admin_catalog` (read) | every card of the catalog, with whether its image is uploaded and whether anybody holds it |
+| `admin_catalog_card_create`, `_update`, `_delete` | a card is saved whole; each returns the catalog as it is afterwards |
 
 Every write returns the player's sheet as it is afterwards. Things to know:
 
@@ -151,6 +155,13 @@ Every write returns the player's sheet as it is afterwards. Things to know:
   wallet at the end, so the edit would otherwise be undone by the same request.
 - Completing a card (its normal copy and the 11 grades) pays its diamonds as usual, to the player it belongs to at their
   next request: the pipeline records completions for whoever makes the request.
+- A card is validated strictly (`domain/catalog.ts`, patterns in `config/catalog.ts`): the browser puts its name, emoji and
+  gradient into HTML, so anything but plain text, one emoji and `linear-gradient(135deg, #rrggbb, #rrggbb)` is refused.
+  The id is three digits (a banner names the card it shows by its id), the series follows from the edition (Isekaz is
+  E4) and only E4 has handmade cards. A new edition needs pack art in the browser, so it is not something to create here.
+- Changing a card takes effect for the rules after the 60 s cache of the catalog (at once in the instance that served the
+  admin), and for the browser at its next load of the page. Changing a rarity changes every owner's score and level,
+  which are computed from the inventory. A card somebody holds, trades or lists cannot be deleted.
 - Each write is logged (`{"event":"admin_action","admin":<id>,"action":...,"body":...}`, in the function's logs) with the
   admin who made it. There is no audit table.
 
@@ -175,8 +186,12 @@ shows it.
   After the answer, the full image is only drawn if the player holds the card.
 - **Visitors and guests** have no server session, so they get no images: placeholders everywhere, and no Pixel / Zoom.
 
-Adding a card: insert it into `cards` (a trigger assigns its file name), put `<card id>.webp` (512 x 512) in a local
-folder and run the upload script. It uploads the missing images, renders the missing crops and can be run again safely:
+A card has no image until the upload script has run: `card_images.uploaded_at` stays null, the function sends no URL for it
+and the browser draws its emoji and gradient (and the card is left out of Pixel / Zoom, which need the crops).
+
+Adding a card: create it in the admin section (or insert it into `cards`; a trigger assigns its file name), put
+`<card id>.webp` (512 x 512) in a local folder and run the upload script. It uploads the missing images, renders the
+missing crops, sets `uploaded_at` once the image is in the bucket, and can be run again safely:
 
 ```sh
 cd supabase/scripts
@@ -185,8 +200,8 @@ SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... SUPABASE_DB_URL=... \
 ```
 
 Replacing the image of a card: browsers keep the files for a year, so give the card a new name first
-(`delete from card_crops where card_id = '012'; update card_images set path = gen_random_uuid()::text || '.webp' where card_id = '012';`),
-then run the script. The old files stay in the bucket; delete them from the dashboard if needed.
+(`delete from card_crops where card_id = '012'; update card_images set path = gen_random_uuid()::text || '.webp', uploaded_at = null where card_id = '012';`),
+then run the script (until then the card shows its placeholder). The old files stay in the bucket; delete them from the dashboard if needed.
 
 ## Running the tests
 
@@ -217,6 +232,11 @@ before or after the function: the function is faster with it but works without.
 `migrations/20261129000400_player_role.sql` (the role of players, see [Roles](#roles)) can be applied before or after the
 function. Until it is applied nobody is an admin (the function reads no role, so every admin action says `forbidden`).
 Then make the first admin by hand in the dashboard.
+
+`migrations/20261129000500_card_catalog.sql` (emoji and gradient of the cards, the `card_catalog` view, `card_images.uploaded_at`)
+must be applied **before** the new function: it reads `uploaded_at` on every request. The old function keeps working with it.
+It fills the emoji and gradient of the 105 cards that exist from `cards.js`, and marks every existing image as uploaded
+(the script had run for all of them), so nothing changes for players when it is applied.
 
 Rolling out the card images (in this order, so that nobody sees a broken image):
 
