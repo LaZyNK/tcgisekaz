@@ -46,7 +46,7 @@ Deno.test("packs have the right size, a guaranteed rare slot and Isekaz cards on
   assert(iso.slice(0, 9).every((c) => c.edition === "E1"));
 });
 
-Deno.test("a variante only drops in the rare slot of a pack, rarer than a secret", () => {
+Deno.test("the rare slot of a pack can roll a variante, rarer than a secret", () => {
   const chibi = [card("v0", "C", "E5"), card("v1", "R", "E5"), card("v2", "SEC", "E5"), card("v3", "VAR", "E5")];
   const rareSlot: Record<string, number> = {};
   for (let i = 0; i < 20000; i++) {
