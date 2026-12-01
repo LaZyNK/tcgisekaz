@@ -4,7 +4,7 @@
 const SITE_BASE = "https://lazynk.github.io/tcgisekaz/";
 const cardOf = id => CARD_DATABASE.find(c => c.id === id);
 const esc = s => escapeHTML(s);
-const MARKET_PRICE = { C: 10, UC: 25, R: 70, UR: 180, SEC: 400 };
+const MARKET_PRICE = { C: 10, UC: 25, R: 70, UR: 180, SEC: 400, VAR: 900 };
 
 /* --- Catalogue des cosmétiques (miroir de l'affichage ; les prix sont revérifiés par le serveur) --- */
 const COSM = {
@@ -369,7 +369,7 @@ function drawTrade() {
     const filt = SOC.mkFilter || "all";
     const rows = m.listings.filter(l => filt === "all" || l.kind === filt);
     body = `
-      <p class="soc-muted">Cartes normales à <b>prix fixes</b> (C 🪙10 · UC 25 · R 70 · UR 180 · SEC 400 · faites main 1000). Cartes gradées : le vendeur fixe son prix. Taxe de ${m.taxPct} % sur chaque vente.</p>
+      <p class="soc-muted">Cartes normales à <b>prix fixes</b> (C 🪙10 · UC 25 · R 70 · UR 180 · SEC 400 · VAR 900 · faites main 1000). Cartes gradées : le vendeur fixe son prix. Taxe de ${m.taxPct} % sur chaque vente.</p>
       <div class="soc-subnav small">
         ${["all", "card", "slab"].map(f => `<button class="soc-pill ${filt === f ? "active" : ""}" data-mk-filter="${f}">${{ all: "Tout", card: "Cartes", slab: "Gradées" }[f]}</button>`).join("")}
         <button class="btn-primary soc-btn" data-mk-sell>＋ VENDRE</button>

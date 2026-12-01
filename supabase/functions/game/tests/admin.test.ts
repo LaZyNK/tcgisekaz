@@ -350,7 +350,7 @@ Deno.test("a card is read from a body: the series follows the edition, the rest 
   for (const id of ["12", "1234", "T001", "abc", "", "0 1"]) refused({ id });
   for (const name of ["", " ", "<b>x</b>", 'Say "hi"', "a`b", "a\\b", "x".repeat(61), "-start", "tab\tname", "a;b", "<script>alert(1)</script>"]) refused({ name });
   for (const rarity of ["X", "c", "", undefined]) refused({ rarity });
-  for (const edition of ["E5", "e1", "", undefined]) refused({ edition });
+  for (const edition of ["E6", "e1", "", undefined]) refused({ edition });
   refused({ handmade: true });   // only in E4
   for (const emoji of ["", "a", "ab", "🐉x", "<img>", "🐉".repeat(17), "1"]) refused({ emoji });
   for (const bg of ["red", "url(x)", "linear-gradient(135deg, red, blue)", "linear-gradient(135deg, #fff, #000)",

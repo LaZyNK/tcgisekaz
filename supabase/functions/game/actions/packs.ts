@@ -3,7 +3,7 @@ import {
   PACK_COST_COINS, SKIP_TIMER_COST_GEMS,
 } from "../config/economy.ts";
 import {
-  ISEKAZ_DISCOVERY_GEMS, ISEKAZ_EDITION, ISEKAZ_PACK_GEM_COST, MAX_PACKS_PER_OPENING,
+  ISEKAZ_CLASSIC_EDITIONS, ISEKAZ_DISCOVERY_GEMS, ISEKAZ_EDITION, ISEKAZ_PACK_GEM_COST, MAX_PACKS_PER_OPENING,
 } from "../config/packs.ts";
 import { RARITY_RULES } from "../config/rarity.ts";
 import type { ActionHandler } from "../core/context.ts";
@@ -67,7 +67,7 @@ export const openPack: ActionHandler = async ({ db, player, cards, body }) => {
     }
     player.gems -= cost;
     const series = cards.list.filter((c) => c.edition === ISEKAZ_EDITION);
-    const classic = cards.list.filter((c) => c.edition !== ISEKAZ_EDITION);
+    const classic = cards.list.filter((c) => ISEKAZ_CLASSIC_EDITIONS.includes(c.edition));
     for (let n = 0; n < count; n++) pulled.push(...drawIsekazPack(classic, series));
   } else {
     const pool = cards.list.filter((c) => c.edition === edition);

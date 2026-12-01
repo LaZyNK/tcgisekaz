@@ -511,6 +511,15 @@ body::before {
 .rarity-R   { border-color: #38bdf8; box-shadow: 0 0 15px rgba(56, 189, 248, 0.25); }
 .rarity-UR  { border-color: #c084fc; box-shadow: 0 0 22px rgba(192, 132, 252, 0.45); }
 .rarity-SEC { border-color: #f5c542; box-shadow: 0 0 28px rgba(245, 197, 66, 0.65); }
+/* Variante : bordure arc-en-ciel qui tourne lentement */
+.rarity-VAR { border-color: #f472b6; box-shadow: 0 0 30px rgba(244, 114, 182, 0.6); animation: variantHue 6s linear infinite; }
+@keyframes variantHue {
+  0%   { border-color: #f472b6; box-shadow: 0 0 30px rgba(244, 114, 182, 0.6); }
+  33%  { border-color: #38bdf8; box-shadow: 0 0 30px rgba(56, 189, 248, 0.6); }
+  66%  { border-color: #a3e635; box-shadow: 0 0 30px rgba(163, 230, 53, 0.6); }
+  100% { border-color: #f472b6; box-shadow: 0 0 30px rgba(244, 114, 182, 0.6); }
+}
+@media (prefers-reduced-motion: reduce) { .rarity-VAR { animation: none; } }
 
 .holo-overlay {
   position: absolute;
@@ -523,7 +532,8 @@ body::before {
 }
 .rarity-R:hover .holo-overlay,
 .rarity-UR:hover .holo-overlay,
-.rarity-SEC:hover .holo-overlay { opacity: 0.85; }
+.rarity-SEC:hover .holo-overlay,
+.rarity-VAR:hover .holo-overlay { opacity: 0.85; }
 
 .card-header { display: flex; justify-content: space-between; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; margin-bottom: 0.5rem; }
 .card-art {
@@ -759,9 +769,11 @@ select {
 .flip-slot[data-rarity="R"]   { --glow: #38bdf8; }
 .flip-slot[data-rarity="UR"]  { --glow: #c084fc; }
 .flip-slot[data-rarity="SEC"] { --glow: #facc15; }
+.flip-slot[data-rarity="VAR"] { --glow: #f472b6; }
 .flip-slot[data-rarity="R"] .flip-back  { box-shadow: 0 0 18px rgba(56, 189, 248, 0.45); }
 .flip-slot[data-rarity="UR"] .flip-back { box-shadow: 0 0 24px rgba(192, 132, 252, 0.65); }
 .flip-slot[data-rarity="SEC"] .flip-back { border-color: #facc15; box-shadow: 0 0 30px rgba(250, 204, 21, 0.85); }
+.flip-slot[data-rarity="VAR"] .flip-back { border-color: #f472b6; box-shadow: 0 0 34px rgba(244, 114, 182, 0.9), 0 0 60px rgba(56, 189, 248, 0.5); }
 
 .flip-front { transform: rotateY(180deg); }
 .flip-front .tcg-card { height: 100%; display: flex; flex-direction: column; justify-content: space-between; }
@@ -832,7 +844,8 @@ select {
 }
 
 .flip-slot.flipped[data-rarity="UR"] .tcg-card,
-.flip-slot.flipped[data-rarity="SEC"] .tcg-card { animation: rareGlowPulse 2s ease-in-out infinite; }
+.flip-slot.flipped[data-rarity="SEC"] .tcg-card,
+.flip-slot.flipped[data-rarity="VAR"] .tcg-card { animation: rareGlowPulse 2s ease-in-out infinite; }
 @keyframes rareGlowPulse { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.2); } }
 
 /* =====================================================================
@@ -1107,6 +1120,7 @@ select {
 .seq-thumb[data-rarity="R"] { border-color: #38bdf8; }
 .seq-thumb[data-rarity="UR"] { border-color: #c084fc; }
 .seq-thumb[data-rarity="SEC"] { border-color: #facc15; box-shadow: 0 0 10px #facc15; }
+.seq-thumb[data-rarity="VAR"] { border-color: #f472b6; box-shadow: 0 0 10px #f472b6, 0 0 16px #38bdf8; }
 @media (max-width: 520px) { .seq-stage { gap: 0.4rem; } .seq-arrow { font-size: 1.1rem; } .tear-pack { transform: scale(1); } }
 
 /* Dos de carte illustré (toutes éditions) */
@@ -1178,7 +1192,7 @@ button:disabled.soc-btn { opacity: .45; cursor: not-allowed; }
 .pf-edit .btn-primary { align-self: flex-start; }
 .pf-showcase, .mini-row { display: flex; flex-wrap: wrap; gap: .5rem; }
 .mini { position: relative; width: 74px; border-radius: 8px; border: 2px solid #3f3f46; background: #0e080a; overflow: hidden; text-align: center; }
-.mini.rarity-R { border-color: #38bdf8; } .mini.rarity-UR { border-color: #c084fc; } .mini.rarity-SEC { border-color: #facc15; } .mini.rarity-UC { border-color: #34d399; }
+.mini.rarity-R { border-color: #38bdf8; } .mini.rarity-UR { border-color: #c084fc; } .mini.rarity-SEC { border-color: #facc15; } .mini.rarity-VAR { border-color: #f472b6; } .mini.rarity-UC { border-color: #34d399; }
 .mini-art { height: 74px; background-size: cover; background-position: center; display: flex; align-items: center; justify-content: center; font-size: 30px; }
 .mini b { position: absolute; top: 2px; left: 2px; font-size: .7rem; background: rgba(0,0,0,.75); color: var(--gold-hi); padding: 0 5px; border-radius: 6px; }
 .mini span { display: block; font-size: .6rem; padding: 2px; line-height: 1.1; height: 1.5rem; overflow: hidden; }
@@ -1243,7 +1257,7 @@ body[data-back=gold] .flip-back { filter: sepia(1) saturate(2.4) brightness(1.15
 .pick-list { max-height: 300px; overflow-y: auto; border: 1px solid var(--border-subtle); border-radius: 10px; }
 .pick-row { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .35rem .6rem; border-bottom: 1px solid rgba(255,255,255,.05); font-size: .85rem; }
 .pick-row.on { background: rgba(217,180,90,.12); }
-.pick-name.rarity-R { color: #7dd3fc; } .pick-name.rarity-UR { color: #d8b4fe; } .pick-name.rarity-SEC { color: #fde047; } .pick-name.rarity-UC { color: #6ee7b7; }
+.pick-name.rarity-R { color: #7dd3fc; } .pick-name.rarity-UR { color: #d8b4fe; } .pick-name.rarity-SEC { color: #fde047; } .pick-name.rarity-VAR { color: #f9a8d4; } .pick-name.rarity-UC { color: #6ee7b7; }
 .pick-step { display: flex; align-items: center; gap: .4rem; }
 .pick-step button { background: var(--panel-2); color: var(--text-main); border: 1px solid var(--gold-line); border-radius: 6px; min-width: 28px; cursor: pointer; }
 

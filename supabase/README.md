@@ -287,6 +287,15 @@ Then make the first admin by hand in the dashboard.
 players out) must also be applied **before** the new function: the monthly ranking and the admin queries read the column.
 The old function keeps working with it.
 
+`migrations/20261201000000_variant_rarity.sql` then `migrations/20261201000100_chibi_edition.sql` (in this order, as two
+separate transactions: a value added to an enum cannot be used in the transaction that adds it) add the sixth rarity,
+the variante (`VAR`, rarer than a secret, scored 60), and edition E5, CHIBI: 60 cards, ids 106 to 165 (23 C, 14 UC, 10 R,
+7 UR, 4 SEC, 2 VAR). Deploy the new function **right after** them: the old one would deal the new cards in Isekaz
+boosters (it takes every edition but E4) and has no drop weight for `VAR`, which breaks the draw of those boosters.
+The static site goes last. The Isekaz booster still draws its 9 classic cards from E1 to E3 only (`ISEKAZ_CLASSIC_EDITIONS`).
+The new cards have no image: upload them from the admin section. The CHIBI booster has no pack art yet (`pack` in
+`EDITIONS`, cards.js): it is drawn with its gradient until one is added to `assets/boosters/`.
+
 `migrations/20261129000500_card_catalog.sql` (emoji and gradient of the cards, the `card_catalog` view, `card_images.uploaded_at`)
 must be applied **before** the new function: it reads `uploaded_at` on every request. The old function keeps working with it.
 It fills the emoji and gradient of the 105 cards that exist from `cards.js`, and marks every existing image as uploaded

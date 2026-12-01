@@ -46,6 +46,17 @@ Deno.test("packs have the right size, a guaranteed rare slot and Isekaz cards on
   assert(iso.slice(0, 9).every((c) => c.edition === "E1"));
 });
 
+Deno.test("a variante only drops in the rare slot of a pack, rarer than a secret", () => {
+  const chibi = [card("v0", "C", "E5"), card("v1", "R", "E5"), card("v2", "SEC", "E5"), card("v3", "VAR", "E5")];
+  const rareSlot: Record<string, number> = {};
+  for (let i = 0; i < 20000; i++) {
+    const pack = drawClassicPack(chibi);
+    assert(["R", "SEC", "VAR"].includes(pack[4].rarity));
+    rareSlot[pack[4].rarity] = (rareSlot[pack[4].rarity] ?? 0) + 1;
+  }
+  assert((rareSlot.VAR ?? 0) > 0 && rareSlot.VAR < rareSlot.SEC);
+});
+
 Deno.test("duplicate slabs keep the best one of each card and grade", () => {
   const slabs = [slab("1", "a", 7, 28), slab("2", "a", 7, 30), slab("3", "a", 7, 26), slab("4", "a", 9, 36), slab("5", "b", 7, 28)];
   assertEquals(duplicateSlabs(slabs).map((s) => s.id).sort(), ["1", "3"]);

@@ -1,6 +1,6 @@
 // Mirrors of the Postgres enums (see the relational_model migration). Keep both sides in sync.
 
-export const RARITIES = ["C", "UC", "R", "UR", "SEC"] as const;
+export const RARITIES = ["C", "UC", "R", "UR", "SEC", "VAR"] as const;
 export type Rarity = (typeof RARITIES)[number];
 
 export const COSMETIC_SLOTS = ["frame", "cardback", "banner", "title"] as const;

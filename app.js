@@ -2,14 +2,15 @@ const SAVE_KEY = "tcg_studio_save_v1";
 const FREE_PACK_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes entre chaque booster gratuit
 const PACK_COST = 150;
 const ISEKAZ_COST = 50;               // prix du booster Isekaz en diamants
-const ISEKAZ_CARDS = 10;              // 9 cartes des 3 éditions + 1 carte exclusive
+const ISEKAZ_CARDS = 10;              // 9 cartes des 3 premières éditions + 1 carte exclusive
+const ISEKAZ_CLASSIC_EDITIONS = ["E1", "E2", "E3"];   // d'où viennent ces 9 cartes (pas de l'édition Chibi)
 const ISEKAZ_HANDMADE_CHANCE = 0.03;  // chance, par booster, que la carte exclusive soit une « faite main »
 const DAILY_GEMS = 10;                // diamants du bonus quotidien
 const DAILY_BASE = 100;       // bonus quotidien de base
 const DAILY_STREAK_STEP = 25; // +25 par jour consécutif
 const DAILY_STREAK_MAX = 6;   // plafonné à +150 (jour 7 et suivants = 250)
-const DISCOVERY_BONUS = { C: 5, UC: 10, R: 25, UR: 60, SEC: 150 }; // 1re fois qu'on obtient une carte
-const DISCOVERY_GEMS = { UR: 5, SEC: 15 };  // diamants offerts à la 1re découverte d'une UR / secrète
+const DISCOVERY_BONUS = { C: 5, UC: 10, R: 25, UR: 60, SEC: 150, VAR: 400 }; // 1re fois qu'on obtient une carte
+const DISCOVERY_GEMS = { UR: 5, SEC: 15, VAR: 30 };  // diamants offerts à la 1re découverte d'une UR / secrète / variante
 const ISEKAZ_DISCOVERY_GEMS = 5;            // en plus pour toute carte de la série Isekaz
 const discoveryGemsFor = c => (DISCOVERY_GEMS[c.rarity] || 0) + (c.edition === "E4" ? ISEKAZ_DISCOVERY_GEMS : 0);
 
@@ -107,7 +108,7 @@ function updateDailyButton() {
 const SKIP_COST = 25;
 
 // --- GRADATION : coût selon la rareté de la carte ---
-const GRADE_COSTS = { C: 20, UC: 35, R: 60, UR: 120, SEC: 250 };
+const GRADE_COSTS = { C: 20, UC: 35, R: 60, UR: 120, SEC: 250, VAR: 500 };
 
 // Chaque carte existe en 12 versions : la carte normale + 11 notes
 const GRADES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 9.5, 10];
@@ -117,7 +118,7 @@ const GRADE_WEIGHTS = { 1: 4, 2: 5, 3: 7, 4: 9, 5: 12, 6: 14, 7: 14, 8: 12, 9: 1
 const GRADE_LABELS = { 10: "GEM MINT", 9.5: "MINT", 9: "MINT", 8: "NM-MT", 7: "NM", 6: "EX-MT", 5: "EX", 4: "VG-EX", 3: "VG", 2: "GOOD", 1: "POOR" };
 
 // --- SCORE & NIVEAU (identique au calcul fait côté base de données) ---
-const RARITY_POINTS = { C: 1, UC: 2, R: 5, UR: 12, SEC: 30 };
+const RARITY_POINTS = { C: 1, UC: 2, R: 5, UR: 12, SEC: 30, VAR: 60 };
 const PAIR_POINTS = 2;        // par combinaison carte + note différente
 const COMPLETE_BONUS = 20;    // par carte complète (normale + 11 notes)
 
@@ -256,9 +257,9 @@ function formatDuration(ms) {
 
 /* --- TIRAGE ET OUVERTURE DE BOOSTER (1 PAR 1) --- */
 function rollCard(minRarity = null, edition = state.edition) {
-  // "ALL" = les 3 éditions classiques (l'édition spéciale Isekaz n'est jamais tirée ici)
-  let pool = CARD_DATABASE.filter(c => edition === "ALL" ? !EDITIONS[c.edition].special : c.edition === edition);
-  if (minRarity) pool = pool.filter(c => ["R", "UR", "SEC"].includes(c.rarity));
+  // "ALL" = les 3 premières éditions, celles des 9 cartes d'un booster Isekaz
+  let pool = CARD_DATABASE.filter(c => edition === "ALL" ? ISEKAZ_CLASSIC_EDITIONS.includes(c.edition) : c.edition === edition);
+  if (minRarity) pool = pool.filter(c => ["R", "UR", "SEC", "VAR"].includes(c.rarity));
 
   const weighted = pool.map(card => ({ card, weight: RARITY_CONFIG[card.rarity].weight }));
   const totalWeight = weighted.reduce((acc, item) => acc + item.weight, 0);
@@ -280,8 +281,8 @@ function rollIsekazExclusive() {
 }
 
 function playRareEffect(slot, rarity) {
-  const colors = { R: "#38bdf8", UR: "#c084fc", SEC: "#facc15" };
-  const counts = { R: 12, UR: 22, SEC: 36 };
+  const colors = { R: "#38bdf8", UR: "#c084fc", SEC: "#facc15", VAR: "#f472b6" };
+  const counts = { R: 12, UR: 22, SEC: 36, VAR: 48 };
   const color = colors[rarity];
 
   const burst = document.createElement("div");
@@ -306,7 +307,7 @@ function playRareEffect(slot, rarity) {
     slot.classList.remove("bursting");
   }, 1200);
 
-  if (rarity === "UR" || rarity === "SEC") {
+  if (rarity === "UR" || rarity === "SEC" || rarity === "VAR") {
     const flash = document.createElement("div");
     flash.className = "screen-flash";
     flash.style.setProperty("--c", color);
@@ -314,7 +315,7 @@ function playRareEffect(slot, rarity) {
     setTimeout(() => flash.remove(), 700);
   }
 
-  if (rarity === "SEC") {
+  if (rarity === "SEC" || rarity === "VAR") {
     const content = document.querySelector("#pack-modal .modal-content");
     content.classList.remove("shake");
     void content.offsetWidth; // relance l'animation
@@ -435,7 +436,7 @@ async function openPack(count = 1, autoBuy = false) {
   let packIdx = 0, cur = packsList[0];
   const multi = packsList.length > 1;
   const packTitle = base => multi ? `${base} • ${packIdx + 1}/${packsList.length}` : base;
-  const SUSPENSE = { R: 500, UR: 900, SEC: 1400 };
+  const SUSPENSE = { R: 500, UR: 900, SEC: 1400, VAR: 1800 };
   const slotHTML = (card, idx, faceUp) => `
     <div class="flip-slot${faceUp ? "" : ""}" data-rarity="${card.rarity}" data-index="${idx}">
       <div class="flip-inner">
@@ -510,7 +511,8 @@ async function openPack(count = 1, autoBuy = false) {
         }));
         const nb = bonusById[card.id];
         const nbText = nb && (nb.coins || nb.gems) ? ` 🆕 Nouvelle carte ${bonusText(nb)}` : "";
-        if (card.rarity === "SEC") showToast("🌟 CARTE SECRÈTE DÉBLOQUÉE !" + nbText);
+        if (card.rarity === "VAR") showToast("🌈 VARIANTE DÉBLOQUÉE !" + nbText);
+        else if (card.rarity === "SEC") showToast("🌟 CARTE SECRÈTE DÉBLOQUÉE !" + nbText);
         else if (card.rarity === "UR") showToast("🔥 ULTRA RARE !" + nbText);
         else if (nbText) showToast(nbText.trim());
         idx++;

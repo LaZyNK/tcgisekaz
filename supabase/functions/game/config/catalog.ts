@@ -2,7 +2,7 @@
 // no image), and some of them end up in HTML it builds, so the patterns are strict on purpose.
 
 /** The editions the browser has pack art for (`EDITIONS` in cards.js): a new edition needs art, not just a row. */
-export const CARD_EDITIONS = ["E1", "E2", "E3", "E4"] as const;
+export const CARD_EDITIONS = ["E1", "E2", "E3", "E4", "E5"] as const;
 export const ISEKAZ_SERIES = "ISEKAZ";
 
 /** Three digits: banners name the card they show by its id (`banner:a101` shows card 101). */
