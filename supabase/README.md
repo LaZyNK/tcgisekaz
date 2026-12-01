@@ -296,6 +296,13 @@ The static site goes last. The Isekaz booster still draws its 9 classic cards fr
 The new cards have no image: upload them from the admin section. The CHIBI booster has no pack art yet (`pack` in
 `EDITIONS`, cards.js): it is drawn with its gradient until one is added to `assets/boosters/`.
 
+`migrations/20261201000200_card_renumber.sql` (every foreign key to `cards` cascades on update, so an admin can change the
+number of a card) must be applied **before** the new function, or renumbering a card somebody holds fails.
+
+`migrations/20261201000300_sleeve_slot.sql` then `migrations/20261201000400_shop.sql` (in this order, as two transactions:
+the `sleeve` cosmetic slot, then `cosmetics.currency` and the new shop items, some sold for coins) must be applied
+**before** the new function: it reads `currency` with every cosmetic.
+
 `migrations/20261129000500_card_catalog.sql` (emoji and gradient of the cards, the `card_catalog` view, `card_images.uploaded_at`)
 must be applied **before** the new function: it reads `uploaded_at` on every request. The old function keeps working with it.
 It fills the emoji and gradient of the 105 cards that exist from `cards.js`, and marks every existing image as uploaded

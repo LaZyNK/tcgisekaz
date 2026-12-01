@@ -6,21 +6,32 @@ const cardOf = id => CARD_DATABASE.find(c => c.id === id);
 const esc = s => escapeHTML(s);
 const MARKET_PRICE = { C: 10, UC: 25, R: 70, UR: 180, SEC: 400, VAR: 900 };
 
-/* --- Catalogue des cosmétiques (miroir de l'affichage ; les prix sont revérifiés par le serveur) --- */
+/* --- Catalogue des cosmétiques (miroir de l'affichage ; les prix sont revérifiés par le serveur) ---
+   [identifiant, nom, prix, monnaie] : la monnaie est "gems" quand elle n'est pas donnée */
 const COSM = {
-  frame: [
-    ["frame:gold", "Or", 60], ["frame:neon", "Néon", 80], ["frame:sakura", "Sakura", 80], ["frame:flame", "Flamme", 120], ["frame:frost", "Givre", 120],
+  sleeve: [
+    ["sleeve:clear", "Transparente", 300, "coins"], ["sleeve:ruby", "Rubis", 500, "coins"], ["sleeve:sapphire", "Saphir", 500, "coins"],
+    ["sleeve:jade", "Jade", 500, "coins"], ["sleeve:sakura", "Sakura", 40], ["sleeve:chibi", "Bonbon Chibi", 60],
+    ["sleeve:holo", "Holographique", 120], ["sleeve:obsidian", "Obsidienne dorée", 150],
   ],
   cardback: [
-    ["back:azure", "Azur", 40], ["back:emerald", "Émeraude", 40], ["back:crimson", "Cramoisi", 40], ["back:gold", "Doré", 80],
+    ["back:night", "Nuit", 400, "coins"], ["back:sakura", "Sakura", 600, "coins"],
+    ["back:azure", "Azur", 40], ["back:emerald", "Émeraude", 40], ["back:crimson", "Cramoisi", 40], ["back:chibi", "Pastel Chibi", 50],
+    ["back:gold", "Doré", 80], ["back:rainbow", "Arc-en-ciel", 100],
+  ],
+  frame: [
+    ["frame:bronze", "Bronze", 250, "coins"], ["frame:silver", "Argent", 400, "coins"],
+    ["frame:gold", "Or", 60], ["frame:neon", "Néon", 80], ["frame:sakura", "Sakura", 80], ["frame:flame", "Flamme", 120], ["frame:frost", "Givre", 120],
   ],
   banner: [
+    ["banner:forest", "Forêt", 300, "coins"], ["banner:chibi", "Chibi", 500, "coins"],
     ["banner:dusk", "Crépuscule", 30], ["banner:sakura", "Sakura", 30], ["banner:abyss", "Abysses", 40],
     ["banner:a091", "Illustration 091", 60], ["banner:a092", "Illustration 092", 60], ["banner:a100", "Illustration 100", 80],
     ["banner:a101", "Isekaz 101", 150], ["banner:a102", "Isekaz 102", 150], ["banner:a103", "Isekaz 103", 150],
     ["banner:a104", "Isekaz 104", 200], ["banner:a105", "Isekaz 105", 200],
   ],
   title: [
+    ["title:petit", "Petit collectionneur", 200, "coins"], ["title:chibi", "Fan de Chibi", 800, "coins"],
     ["title:apprenti", "Apprenti collectionneur", 20], ["title:chasseur", "Chasseur de secrètes", 30],
     ["title:gardien", "Gardien des Abysses", 40], ["title:voyageur", "Voyageur d'un autre monde", 40],
   ],
@@ -30,7 +41,8 @@ const REWARD_TITLES = {
   "title:r_complete": "Perfectionniste", "title:r_trader": "Négociateur", "title:r_merchant": "Marchand", "title:r_streak": "Fidèle au poste",
   "title:r_chibi": "Maître Chibi",
 };
-const SLOT_NAMES = { frame: "Cadres", cardback: "Dos de carte", banner: "Bannières", title: "Titres" };
+const SLOT_NAMES = { sleeve: "Sleeves (pochettes de cartes)", cardback: "Dos de carte", frame: "Cadres", banner: "Bannières", title: "Titres" };
+const SHOP_SLOTS = ["sleeve", "cardback", "frame", "banner", "title"];
 // Bannière « a101 » = illustration de la carte 101 (le serveur la fournit si elle est visible pour ce joueur)
 const bannerStyle = key => {
   const m = /^a(\d{3})$/.exec(key || "");
@@ -56,7 +68,7 @@ const money = (c, g) => `${c ? "🪙 " + c : ""}${c && g ? " · " : ""}${g ? "�
 function applyCosmetics() {
   const eq = (state.cosmetics && state.cosmetics.equipped) || {};
   const set = (name, key) => { if (key) document.body.dataset[name] = key.split(":")[1]; else delete document.body.dataset[name]; };
-  set("frame", eq.frame); set("back", eq.cardback);
+  set("frame", eq.frame); set("back", eq.cardback); set("sleeve", eq.sleeve);
 }
 
 /* ---------- Hooks appelés par app.js ---------- */
@@ -81,6 +93,7 @@ function socialTabShown(tab) {
   if (tab === "quests") renderQuests();
   else if (tab === "trade") renderTrade();
   else if (tab === "profile") renderProfile();
+  else if (tab === "shop") renderShop();
 }
 function setTradeBadge(n) { const b = document.getElementById("nav-trades"); b.textContent = n; b.classList.toggle("hidden", !n); }
 function updateQuestBadge() {
@@ -158,7 +171,6 @@ document.getElementById("tab-quests").addEventListener("click", async e => {
 });
 
 /* ====================== PROFIL & BOUTIQUE ====================== */
-let profSub = "profile";
 let viewingName = null;           // pseudo d'un autre joueur (null = mon profil)
 let viewedProfile = null;
 
@@ -217,7 +229,7 @@ function profileCardHTML(p, mine) {
 async function renderProfile() {
   const root = document.getElementById("tab-profile");
   if (viewingName) { await renderOtherProfile(root); return; }
-  if (!serverMode()) { root.innerHTML = `<h1 class="section-title">PROFIL</h1>${loginBox("Le profil, la boutique de cosmétiques et le lien de partage")}`; return; }
+  if (!serverMode()) { root.innerHTML = `<h1 class="section-title">PROFIL</h1>${loginBox("Le profil et le lien de partage")}`; return; }
   const r = await api("profile_get", {}, { silent: true });
   if (!r.ok) { root.innerHTML = `<h1 class="section-title">PROFIL</h1><p class="placeholder-text">❌ Impossible de charger ton profil.</p>`; return; }
   SOC.me = r.result.profile;
@@ -229,11 +241,6 @@ function drawMyProfile() {
   const cos = state.cosmetics || { owned: {}, equipped: {}, labels: {} };
   root.innerHTML = `
     <h1 class="section-title">MON PROFIL</h1>
-    <div class="soc-subnav">
-      <button class="soc-pill ${profSub === "profile" ? "active" : ""}" data-psub="profile">Profil</button>
-      <button class="soc-pill ${profSub === "shop" ? "active" : ""}" data-psub="shop">Boutique & inventaire</button>
-    </div>
-    ${profSub === "profile" ? `
       ${profileCardHTML(p, true)}
       <div class="pf-edit">
         <h3 class="soc-h">Modifier mon profil</h3>
@@ -243,35 +250,55 @@ function drawMyProfile() {
           <textarea id="pf-bio" maxlength="200" rows="3">${esc(p.bio || "")}</textarea></label>
         <label class="pf-check"><input type="checkbox" id="pf-public" ${p.is_public ? "checked" : ""}> Profil public (visible dans le classement et via ton lien)</label>
         <button id="pf-save" class="btn-primary">ENREGISTRER</button>
-        <p class="soc-muted">Photo de profil : celle de ton compte Discord. Bannière, cadre et titre : équipe-les dans la boutique.</p>
-      </div>` : shopHTML(cos)}`;
+        <p class="soc-muted">Photo de profil : celle de ton compte Discord. Sleeve, dos de carte, bannière, cadre et titre : achète-les et équipe-les dans la <button class="soc-link" data-goshop>🛍️ boutique</button>.</p>
+      </div>`;
 }
-function shopHTML(cos) {
+/* ====================== BOUTIQUE ====================== */
+const priceText = it => it.currency === "coins" ? `🪙 ${it.price}` : `💎 ${it.price}`;
+const canAfford = it => (it.currency === "coins" ? state.coins : state.gems) >= it.price;
+let shopSlot = "sleeve";
+function renderShop() {
+  const root = document.getElementById("tab-shop");
+  if (!serverMode()) { root.innerHTML = `<h1 class="section-title">BOUTIQUE</h1>${loginBox("La boutique de cosmétiques")}`; return; }
+  const cos = state.cosmetics || { owned: {}, equipped: {}, labels: {} };
+  root.innerHTML = `<h1 class="section-title">BOUTIQUE</h1>
+    <p class="section-subtitle">Personnalise tes cartes et ton profil, avec tes 🪙 pièces ou tes 💎 diamants.</p>
+    <div class="soc-subnav shop-tabs">${SHOP_SLOTS.map(slot => `<button class="soc-pill ${shopSlot === slot ? "active" : ""}" data-shop-slot="${slot}">${SLOT_NAMES[slot].replace(/ \(.*\)/, "")}</button>`).join("")}</div>
+    ${shopHTML(cos, shopSlot)}`;
+}
+function shopPreview(slot, it) {
+  const key = it.k.split(":")[1];
+  if (slot === "frame") return `<div class="pf-avatar sm frame-${key} pf-noav">A</div>`;
+  if (slot === "cardback") return `<div class="back-prev" data-back="${key}"></div>`;
+  if (slot === "sleeve") return `<div class="sleeve-prev" data-sleeve="${key}"><span>🃏</span></div>`;
+  if (slot === "banner") return `<div class="banner-prev ${bannerClass(key)}" style="${bannerStyle(key)}"></div>`;
+  return `<span class="pf-title">🏷️ ${esc(it.label)}</span>`;
+}
+function shopHTML(cos, slot) {
   const owned = k => !!cos.owned[k];
-  const equipped = (slot, k) => (cos.equipped || {})[slot] === k;
-  const section = slot => {
-    let items = COSM[slot].map(([k, label, price]) => ({ k, label, price }));
-    if (slot === "title") {
-      items = items.concat(Object.entries(REWARD_TITLES).map(([k, label]) => ({ k, label, price: 0, reward: true })));
-      Object.entries(cos.labels || {}).forEach(([k, label]) => items.push({ k, label, price: 0, reward: true }));
-    }
-    const cells = items.map(it => {
-      const have = owned(it.k), eq = equipped(slot, it.k);
-      const preview = slot === "frame" ? `<div class="shop-prev"><div class="pf-avatar sm frame-${it.k.split(":")[1]} pf-noav">A</div></div>`
-        : slot === "cardback" ? `<div class="shop-prev"><div class="back-prev" data-back="${it.k.split(":")[1]}"></div></div>`
-        : slot === "banner" ? `<div class="shop-prev"><div class="banner-prev ${bannerClass(it.k.split(":")[1])}" style="${bannerStyle(it.k.split(":")[1])}"></div></div>`
-        : `<div class="shop-prev"><span class="pf-title">🏷️ ${esc(it.label)}</span></div>`;
-      let btn;
-      if (eq) btn = `<button class="btn-secondary soc-btn" data-equip="${slot}" data-id="">Retirer</button>`;
-      else if (have) btn = `<button class="btn-primary soc-btn" data-equip="${slot}" data-id="${it.k}">Équiper</button>`;
-      else if (it.reward) btn = `<span class="soc-muted">🏆 Gagné via un succès / le classement</span>`;
-      else btn = `<button class="btn-secondary soc-btn" data-buy="${it.k}">💎 ${it.price}</button>`;
-      return `<div class="shop-item ${eq ? "is-eq" : ""}">${preview}<strong>${esc(it.label)}</strong>${btn}</div>`;
-    }).join("");
-    return `<h3 class="soc-h">${SLOT_NAMES[slot]}</h3><div class="shop-grid">${cells}</div>`;
-  };
-  return `<p class="soc-muted">Les cosmétiques s'achètent avec des 💎. Le cadre est visible sur tes cartes, ton avatar et le classement ; le dos de carte lors de l'ouverture des boosters.</p>
-    ${["frame", "cardback", "banner", "title"].map(section).join("")}`;
+  const equipped = k => (cos.equipped || {})[slot] === k;
+  let items = COSM[slot].map(([k, label, price, currency = "gems"]) => ({ k, label, price, currency }));
+  if (slot === "title") {
+    items = items.concat(Object.entries(REWARD_TITLES).map(([k, label]) => ({ k, label, price: 0, reward: true })));
+    Object.entries(cos.labels || {}).forEach(([k, label]) => items.push({ k, label, price: 0, reward: true }));
+  }
+  const cells = items.map(it => {
+    const have = owned(it.k), eq = equipped(it.k);
+    let btn;
+    if (eq) btn = `<button class="btn-secondary soc-btn" data-equip="${slot}" data-id="">Retirer</button>`;
+    else if (have) btn = `<button class="btn-primary soc-btn" data-equip="${slot}" data-id="${it.k}">Équiper</button>`;
+    else if (it.reward) btn = `<span class="soc-muted">🏆 Gagné via un succès / le classement</span>`;
+    else btn = `<button class="btn-secondary soc-btn shop-buy ${it.currency}" data-buy="${it.k}" data-price="${priceText(it)}" ${canAfford(it) ? "" : "disabled"}>${priceText(it)}</button>`;
+    return `<div class="shop-item ${eq ? "is-eq" : ""} ${have ? "is-owned" : ""}"><div class="shop-prev">${shopPreview(slot, it)}</div><strong>${esc(it.label)}</strong>${btn}</div>`;
+  }).join("");
+  const help = {
+    sleeve: "La sleeve habille toutes les cartes que tu regardes : collection, ouverture de boosters, échanges…",
+    cardback: "Le dos de carte apparaît quand tu ouvres un booster, avant de retourner chaque carte.",
+    frame: "Le cadre entoure ton avatar (profil, classement) et tes cartes.",
+    banner: "La bannière s'affiche en haut de ton profil public.",
+    title: "Le titre apparaît sous ton pseudo dans le profil et le classement.",
+  }[slot];
+  return `<p class="soc-muted">${help}</p><div class="shop-grid">${cells}</div>`;
 }
 
 async function renderOtherProfile(root) {
@@ -303,7 +330,7 @@ window.addEventListener("hashchange", openProfileFromHash);
 document.getElementById("tab-profile").addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
   if (t.hasAttribute("data-backme")) { viewingName = null; history.replaceState(null, "", location.pathname); renderProfile(); return; }
-  if (t.dataset.psub) { profSub = t.dataset.psub; drawMyProfile(); return; }
+  if (t.hasAttribute("data-goshop")) { goTab("shop"); return; }
   if (t.dataset.copyLink) {
     try { await navigator.clipboard.writeText(t.dataset.copyLink); showToast("🔗 Lien copié !"); } catch (_) { showToast(t.dataset.copyLink); }
     return;
@@ -314,14 +341,20 @@ document.getElementById("tab-profile").addEventListener("click", async e => {
     if (r.ok) { SOC.me = r.result.profile; showToast("✅ Profil enregistré"); drawMyProfile(); }
     return;
   }
+});
+
+document.getElementById("tab-shop").addEventListener("click", async e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.shopSlot) { shopSlot = t.dataset.shopSlot; renderShop(); return; }
   if (t.dataset.buy) {
+    if (!confirm(`Acheter cet objet pour ${t.dataset.price} ?`)) return;
     const r = await api("buy_cosmetic", { id: t.dataset.buy });
-    if (r.ok) { showToast("🛍️ Objet acheté !"); drawMyProfile(); }
+    if (r.ok) { showToast("🛍️ Objet acheté !"); renderShop(); }
     return;
   }
   if (t.hasAttribute("data-equip")) {
     const r = await api("equip", { slot: t.dataset.equip, id: t.dataset.id || null });
-    if (r.ok) { drawMyProfile(); showToast("✨ Équipé"); }
+    if (r.ok) { applyCosmetics(); renderShop(); showToast("✨ Équipé"); }
   }
 });
 

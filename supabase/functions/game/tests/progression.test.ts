@@ -74,7 +74,7 @@ dbTest("cosmetics: buy with gems, equip only what you own, titles show on the pu
   assertEquals((await act(p, "equip", { slot: "hat" })).error, "bad_request");
 
   const equipped = await act(p, "equip", { slot: "frame", id: "frame:gold" });
-  assertEquals(equipped.state.cosmetics.equipped, { frame: "frame:gold", cardback: null, banner: null, title: null });
+  assertEquals(equipped.state.cosmetics.equipped, { frame: "frame:gold", cardback: null, banner: null, title: null, sleeve: null });
   await act(p, "buy_cosmetic", { id: "title:apprenti" }).catch(() => null);
   await setWallet(p.id, { gems: 100 });
   await act(p, "buy_cosmetic", { id: "title:apprenti" });
@@ -83,6 +83,20 @@ dbTest("cosmetics: buy with gems, equip only what you own, titles show on the pu
   assertEquals([profile.frame, profile.title], ["gold", "Apprenti collectionneur"]);
   const removed = await act(p, "equip", { slot: "frame" });
   assertEquals(removed.state.cosmetics.equipped.frame, null);
+});
+
+dbTest("cosmetics: some items are paid in coins, and a sleeve is equipped in its own slot", async () => {
+  const p = await newPlayer("Sleeve");
+  await setWallet(p.id, { coins: 400, gems: 0 });
+  assertEquals((await act(p, "buy_cosmetic", { id: "sleeve:ruby" })).error, "no_coins");   // 500 coins
+  await setWallet(p.id, { coins: 800, gems: 0 });
+  const bought = await act(p, "buy_cosmetic", { id: "sleeve:ruby" });
+  assert(bought.ok, bought.message);
+  assertEquals([bought.state.coins, bought.state.gems, bought.state.cosmetics.owned["sleeve:ruby"]], [300, 0, true]);
+  assertEquals((await act(p, "buy_cosmetic", { id: "sleeve:holo" })).error, "no_gems");   // 120 gems
+  assertEquals((await act(p, "equip", { slot: "frame", id: "sleeve:ruby" })).error, "not_owned");   // wrong slot
+  const equipped = await act(p, "equip", { slot: "sleeve", id: "sleeve:ruby" });
+  assertEquals(equipped.state.cosmetics.equipped.sleeve, "sleeve:ruby");
 });
 
 dbTest("monthly ranking: claiming last month's reward, the champion gets a title", async () => {

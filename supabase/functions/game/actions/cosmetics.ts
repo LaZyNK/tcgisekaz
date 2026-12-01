@@ -9,8 +9,13 @@ export const buyCosmetic: ActionHandler = async ({ db, player, body }) => {
   const item = await findCosmetic(db, id);
   if (!item || item.price === null) fail("bad_request", "Objet indisponible à l'achat.");
   if (await ownsCosmetic(db, player.id, id)) fail("already", "Tu possèdes déjà cet objet.");
-  if (player.gems < item.price) fail("no_gems", `Il faut 💎 ${item.price} pour cet objet.`);
-  player.gems -= item.price;
+  if (item.currency === "coins") {
+    if (player.coins < item.price) fail("no_coins", `Il faut 🪙 ${item.price} pour cet objet.`);
+    player.coins -= item.price;
+  } else {
+    if (player.gems < item.price) fail("no_gems", `Il faut 💎 ${item.price} pour cet objet.`);
+    player.gems -= item.price;
+  }
   await grantCosmetic(db, player.id, id);
   return { id };
 };

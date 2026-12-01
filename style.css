@@ -886,16 +886,16 @@ select {
 /* =====================================================================
    ÉCRANS ÉTROITS
    ===================================================================== */
-@media (min-width: 1250px) {
+@media (min-width: 1440px) {
   /* Grand écran : menu parfaitement centré */
   .navbar { display: grid; grid-template-columns: 1fr auto 1fr; padding-left: 1.5rem; }
   .nav-pills { margin: 0; grid-column: 2; }
   .currencies { grid-column: 3; justify-self: end; }
 }
-@media (max-width: 1180px) {
+@media (max-width: 1439px) {
   .navbar { flex-wrap: wrap; justify-content: center; padding-left: 8.2rem; }
   .logo-link { width: 96px; height: 96px; left: 1rem; }
-  .nav-pills { margin: 0; }
+  .nav-pills { margin: 0; max-width: 100%; overflow-x: auto; }
 }
 @media (max-width: 768px) {
   .grading-workbench { grid-template-columns: 1fr; }
@@ -1364,3 +1364,59 @@ body[data-back=gold] .flip-back { filter: sepia(1) saturate(2.4) brightness(1.15
 
 /* Bonus de chance des ouvertures multiples */
 #multi-open [data-multi] .multi-luck { display: block; font-size: 0.68rem; font-weight: 600; opacity: 0.85; color: #86efac; letter-spacing: 0.02em; }
+
+/* =====================================================================
+   BOUTIQUE : sleeves, nouveaux dos de carte, cadres et bannières
+   ===================================================================== */
+.soc-link { background: none; border: none; padding: 0; color: var(--gold-hi); font: inherit; text-decoration: underline; cursor: pointer; }
+.shop-tabs { flex-wrap: wrap; }
+.shop-buy.coins:not(:disabled) { border-color: #d9b45a; }
+.shop-buy.gems:not(:disabled) { border-color: #38bdf8; }
+.shop-buy:disabled { opacity: 0.5; cursor: not-allowed; }
+.shop-item.is-owned:not(.is-eq) { border-color: rgba(134, 239, 172, 0.45); }
+
+/* Sleeve : une pochette (bordure extérieure + reflet) autour de chaque carte */
+body[data-sleeve] .tcg-card { outline: 4px solid var(--sleeve); outline-offset: 2px; }
+body[data-sleeve] .tcg-card::after,
+.sleeve-prev::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.16) 44%, transparent 58%);
+}
+.sleeve-prev {
+  position: relative; width: 42px; height: 58px; border-radius: 6px; background: linear-gradient(180deg, #2a1d22, #130c0f);
+  border: 2px solid #4b4540; outline: 4px solid var(--sleeve); outline-offset: 2px;
+  display: flex; align-items: center; justify-content: center; font-size: 1.2rem;
+}
+body[data-sleeve=clear], .sleeve-prev[data-sleeve=clear] { --sleeve: rgba(226, 232, 240, 0.35); }
+body[data-sleeve=ruby], .sleeve-prev[data-sleeve=ruby] { --sleeve: rgba(220, 38, 38, 0.75); }
+body[data-sleeve=sapphire], .sleeve-prev[data-sleeve=sapphire] { --sleeve: rgba(37, 99, 235, 0.75); }
+body[data-sleeve=jade], .sleeve-prev[data-sleeve=jade] { --sleeve: rgba(16, 185, 129, 0.75); }
+body[data-sleeve=sakura], .sleeve-prev[data-sleeve=sakura] { --sleeve: rgba(244, 114, 182, 0.8); }
+body[data-sleeve=chibi], .sleeve-prev[data-sleeve=chibi] { --sleeve: rgba(196, 181, 253, 0.85); }
+body[data-sleeve=obsidian], .sleeve-prev[data-sleeve=obsidian] { --sleeve: #facc15; }
+body[data-sleeve=obsidian] .tcg-card, .sleeve-prev[data-sleeve=obsidian] { outline-style: double; outline-width: 5px; }
+body[data-sleeve=holo] .tcg-card, .sleeve-prev[data-sleeve=holo] { --sleeve: #f472b6; animation: sleeveHolo 5s linear infinite; }
+@keyframes sleeveHolo {
+  0%, 100% { outline-color: #f472b6; } 25% { outline-color: #38bdf8; } 50% { outline-color: #a3e635; } 75% { outline-color: #facc15; }
+}
+
+/* Nouveaux dos de carte (aperçu et ouverture des boosters) */
+.back-prev[data-back=night], body[data-back=night] .flip-back { filter: hue-rotate(220deg) brightness(0.7) saturate(1.2); }
+.back-prev[data-back=sakura], body[data-back=sakura] .flip-back { filter: hue-rotate(300deg) saturate(1.4) brightness(1.1); }
+.back-prev[data-back=chibi], body[data-back=chibi] .flip-back { filter: hue-rotate(250deg) saturate(0.7) brightness(1.35); }
+.back-prev[data-back=rainbow], body[data-back=rainbow] .flip-back { animation: backRainbow 4s linear infinite; }
+@keyframes backRainbow { from { filter: hue-rotate(0deg) saturate(1.5); } to { filter: hue-rotate(360deg) saturate(1.5); } }
+
+/* Nouveaux cadres */
+.frame-bronze { border-color: #cd7f32 !important; box-shadow: 0 0 8px #a0522d; }
+.frame-silver { border-color: #e5e7eb !important; box-shadow: 0 0 10px #9ca3af; }
+body[data-frame=bronze] .tcg-card { box-shadow: 0 0 0 2px #cd7f32, 0 0 12px rgba(160, 82, 45, .6); }
+body[data-frame=silver] .tcg-card { box-shadow: 0 0 0 2px #e5e7eb, 0 0 12px rgba(156, 163, 175, .6); }
+
+/* Nouvelles bannières */
+.banner-forest { background: linear-gradient(135deg, #052e16, #166534 55%, #84cc16); }
+.banner-chibi { background: linear-gradient(135deg, #f472b6, #a78bfa 55%, #38bdf8); }
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-sleeve=holo] .tcg-card, .sleeve-prev[data-sleeve=holo], .back-prev[data-back=rainbow], body[data-back=rainbow] .flip-back { animation: none; }
+}

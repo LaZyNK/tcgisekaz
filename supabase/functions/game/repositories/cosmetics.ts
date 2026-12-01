@@ -1,11 +1,13 @@
 import type { Db } from "../core/db.ts";
-import type { CosmeticOrigin, CosmeticSlot } from "../domain/enums.ts";
+import type { CosmeticOrigin, CosmeticSlot, Currency } from "../domain/enums.ts";
 
 export interface Cosmetic {
   id: string;
   slot: CosmeticSlot;
   origin: CosmeticOrigin;
   price: number | null;
+  /** What the price is paid in (shop items only matter). */
+  currency: Currency;
   label: string | null;
 }
 
@@ -15,7 +17,7 @@ let cache: { at: number; byId: Map<string, Cosmetic> } | undefined;
 
 export async function loadCosmetics(db: Db): Promise<Map<string, Cosmetic>> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.byId;
-  const rows = await db<Cosmetic[]>`select id, slot, origin, price, label from cosmetics`;
+  const rows = await db<Cosmetic[]>`select id, slot, origin, price, currency, label from cosmetics`;
   cache = { at: Date.now(), byId: new Map(rows.map((c) => [c.id, c])) };
   return cache.byId;
 }
@@ -24,7 +26,7 @@ export async function loadCosmetics(db: Db): Promise<Map<string, Cosmetic>> {
 export async function findCosmetic(db: Db, id: string): Promise<Cosmetic | null> {
   const cached = (await loadCosmetics(db)).get(id);
   if (cached) return cached;
-  const [row] = await db<Cosmetic[]>`select id, slot, origin, price, label from cosmetics where id = ${id}`;
+  const [row] = await db<Cosmetic[]>`select id, slot, origin, price, currency, label from cosmetics where id = ${id}`;
   return row ?? null;
 }
 

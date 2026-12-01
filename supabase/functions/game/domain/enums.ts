@@ -3,9 +3,10 @@
 export const RARITIES = ["C", "UC", "R", "UR", "SEC", "VAR"] as const;
 export type Rarity = (typeof RARITIES)[number];
 
-export const COSMETIC_SLOTS = ["frame", "cardback", "banner", "title"] as const;
+export const COSMETIC_SLOTS = ["frame", "cardback", "banner", "title", "sleeve"] as const;
 export type CosmeticSlot = (typeof COSMETIC_SLOTS)[number];
 export type CosmeticOrigin = "shop" | "achievement" | "monthly_champion";
+export type Currency = "coins" | "gems";
 
 export type BonusKind = "discord_login" | "server_join";
 
