@@ -10,6 +10,7 @@ import { DAILY_QUESTS, dailyQuestsFor, pickQuests, weeklyQuestsFor } from "../do
 import { duplicateSlabs, newSlabUid, slabRecycleValue } from "../domain/slabs.ts";
 import type { Card, CardCatalog, Slab } from "../domain/types.ts";
 import { GRADES } from "../config/grading.ts";
+import { luckFor } from "../config/packs.ts";
 import { monthStart, parisDay, weekStart } from "../utils/dates.ts";
 import { clampInt, toInt } from "../utils/validation.ts";
 
@@ -55,6 +56,18 @@ Deno.test("the rare slot of a pack can roll a variante, rarer than a secret", ()
     rareSlot[pack[4].rarity] = (rareSlot[pack[4].rarity] ?? 0) + 1;
   }
   assert((rareSlot.VAR ?? 0) > 0 && rareSlot.VAR < rareSlot.SEC);
+});
+
+Deno.test("opening 5 or 10 boosters at once makes the lucky rarities likelier", () => {
+  assertEquals([1, 4, 5, 9, 10].map(luckFor), [1, 1, 1.5, 1.5, 2]);
+  const pool = [card("l0", "C"), card("l1", "R"), card("l2", "UR"), card("l3", "SEC")];
+  const lucky = (luck: number) => {
+    let n = 0;
+    for (let i = 0; i < 20000; i++) if (["UR", "SEC"].includes(drawClassicPack(pool, luck)[4].rarity)) n++;
+    return n;
+  };
+  const [one, ten] = [lucky(1), lucky(2)];
+  assert(ten > one * 1.3, `${one} -> ${ten}`);
 });
 
 Deno.test("duplicate slabs keep the best one of each card and grade", () => {

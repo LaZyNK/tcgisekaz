@@ -5,6 +5,10 @@ const ISEKAZ_COST = 50;               // prix du booster Isekaz en diamants
 const ISEKAZ_CARDS = 10;              // 9 cartes des 3 premières éditions + 1 carte exclusive
 const ISEKAZ_CLASSIC_EDITIONS = ["E1", "E2", "E3"];   // d'où viennent ces 9 cartes (pas de l'édition Chibi)
 const ISEKAZ_HANDMADE_CHANCE = 0.03;  // chance, par booster, que la carte exclusive soit une « faite main »
+// Ouvrir plusieurs boosters d'un coup porte chance : UR, secrètes et variantes (et la « faite main » d'Isekaz) sont plus probables
+const PACK_LUCK = [{ from: 10, multiplier: 2 }, { from: 5, multiplier: 1.5 }];
+const LUCKY_RARITIES = ["UR", "SEC", "VAR"];
+const luckFor = count => (PACK_LUCK.find(l => count >= l.from) || { multiplier: 1 }).multiplier;
 const DAILY_GEMS = 10;                // diamants du bonus quotidien
 const DAILY_BASE = 100;       // bonus quotidien de base
 const DAILY_STREAK_STEP = 25; // +25 par jour consécutif
@@ -256,12 +260,12 @@ function formatDuration(ms) {
 }
 
 /* --- TIRAGE ET OUVERTURE DE BOOSTER (1 PAR 1) --- */
-function rollCard(minRarity = null, edition = state.edition) {
+function rollCard(minRarity = null, edition = state.edition, luck = 1) {
   // "ALL" = les 3 premières éditions, celles des 9 cartes d'un booster Isekaz
   let pool = CARD_DATABASE.filter(c => edition === "ALL" ? ISEKAZ_CLASSIC_EDITIONS.includes(c.edition) : c.edition === edition);
   if (minRarity) pool = pool.filter(c => ["R", "UR", "SEC", "VAR"].includes(c.rarity));
 
-  const weighted = pool.map(card => ({ card, weight: RARITY_CONFIG[card.rarity].weight }));
+  const weighted = pool.map(card => ({ card, weight: RARITY_CONFIG[card.rarity].weight * (LUCKY_RARITIES.includes(card.rarity) ? luck : 1) }));
   const totalWeight = weighted.reduce((acc, item) => acc + item.weight, 0);
   let rnd = Math.random() * totalWeight;
   for (const item of weighted) {
@@ -272,11 +276,11 @@ function rollCard(minRarity = null, edition = state.edition) {
 }
 
 // Carte exclusive du booster Isekaz : 3 % de « faite main », sinon l'une des 10 cartes de la série
-function rollIsekazExclusive() {
+function rollIsekazExclusive(luck = 1) {
   const series = CARD_DATABASE.filter(c => c.edition === "E4");
   const handmade = series.filter(c => c.handmade);
   const regular = series.filter(c => !c.handmade);
-  const pool = (Math.random() < ISEKAZ_HANDMADE_CHANCE && handmade.length) ? handmade : regular;
+  const pool = (Math.random() < ISEKAZ_HANDMADE_CHANCE * luck && handmade.length) ? handmade : regular;
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
@@ -355,17 +359,19 @@ async function openPack(count = 1, autoBuy = false) {
     pulled.forEach(c => { if (cardImage(c)) new Image().src = cardImage(c); });
   } else {
     pulled = [];
+    const luck = luckFor(count);
     for (let n = 0; n < count; n++) {
       if (isIsekaz) {
         state.gems -= ISEKAZ_COST;
         // 9 cartes tirées dans les 3 éditions + 1 carte exclusive Isekaz en dernière position
-        for (let i = 0; i < ISEKAZ_CARDS - 1; i++) pulled.push(rollCard(null, "ALL"));
-        pulled.push(rollIsekazExclusive());
+        for (let i = 0; i < ISEKAZ_CARDS - 1; i++) pulled.push(rollCard(null, "ALL", luck));
+        pulled.push(rollIsekazExclusive(luck));
       } else {
         if (state.packs <= 0) { state.coins -= PACK_COST; state.packs += 1; }   // achat automatique du booster manquant
         state.packs -= 1;
         // 4 cartes aléatoires + 1 carte garantie Rare minimum en dernière position
-        pulled.push(rollCard(), rollCard(), rollCard(), rollCard(), rollCard("R"));
+        const roll = (min = null) => rollCard(min, state.edition, luck);
+        pulled.push(roll(), roll(), roll(), roll(), roll("R"));
       }
     }
   }
@@ -637,7 +643,7 @@ function updateMultiButtons() {
   document.querySelectorAll("#multi-open [data-multi]").forEach(b => {
     const n = Number(b.dataset.multi);
     const cost = state.edition === "E4" ? `💎 ${ISEKAZ_COST * n}` : (state.packs >= n ? `${n} en stock` : `🪙 ${(n - state.packs) * PACK_COST} à acheter`);
-    b.textContent = `OUVRIR ×${n} (${cost})`;
+    b.innerHTML = `OUVRIR ×${n} (${cost})<span class="multi-luck">🍀 chances UR+ ×${String(luckFor(n)).replace(".", ",")}</span>`;
     b.disabled = packsAffordable() < n;
   });
 }
