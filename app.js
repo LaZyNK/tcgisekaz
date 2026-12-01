@@ -1100,17 +1100,32 @@ document.addEventListener("mouseout", e => {
 function renderEditionPicker() {
   if (!EDITIONS[state.edition]) state.edition = "E1";
 
+  // Vitrine en carrousel : le booster choisi au centre (#booster-pack), les autres de part et d'autre sur la même ligne,
+  // plus petits et inclinés. Le carrousel tourne en boucle : il y a toujours autant de boosters à gauche qu'à droite.
+  const ids = Object.keys(EDITIONS);
   const picker = document.getElementById("edition-picker");
-  // Vitrine : chaque booster en miniature (son illustration, sinon son dégradé et son nom)
-  picker.innerHTML = Object.entries(EDITIONS).map(([id, ed]) => {
-    const look = ed.pack ? `background-image:url('${ed.pack}')` : `background:${ed.gradient}`;
-    return `<button class="vitrine-item ${state.edition === id ? "active" : ""}" data-ed="${id}" aria-pressed="${state.edition === id}" aria-label="Booster ${ed.name}">
-      <span class="vitrine-pack ${ed.pack ? "has-art" : ""} ${ed.special ? "special" : ""}" style="${look}">${ed.name}</span>
-      <span class="vitrine-label">${ed.name}<small>${ed.tag}</small></span>
-    </button>`;
-  }).join("");
-  const active = picker.querySelector(".vitrine-item.active");
-  if (active && picker.scrollWidth > picker.clientWidth) picker.scrollLeft = active.offsetLeft - (picker.clientWidth - active.offsetWidth) / 2;
+  if (picker.childElementCount !== ids.length) {
+    picker.innerHTML = ids.map(id => {
+      const ed = EDITIONS[id];
+      const look = ed.pack ? `background-image:url('${ed.pack}')` : `background:${ed.gradient}`;
+      return `<button class="cf-item ${ed.pack ? "has-art" : ""}" data-ed="${id}" style="${look}" aria-label="Booster ${ed.name}" tabindex="-1"><span>${ed.name}</span></button>`;
+    }).join("");
+    document.getElementById("cf-dots").innerHTML = ids.map(id =>
+      `<button class="cf-dot" data-ed="${id}" role="tab" aria-label="${EDITIONS[id].name}"></button>`).join("");
+  }
+  const n = ids.length, half = Math.floor(n / 2), activeIdx = ids.indexOf(state.edition);
+  picker.querySelectorAll(".cf-item").forEach((el, i) => {
+    let offset = ((i - activeIdx + n + half) % n) - half;
+    if (n % 2 === 0 && offset === -half) offset = half;   // with an even count, the extra pack goes to the right
+    el.style.setProperty("--o", offset);
+    el.style.setProperty("--d", Math.abs(offset));
+    el.classList.toggle("is-center", offset === 0);
+  });
+  document.querySelectorAll("#cf-dots .cf-dot").forEach(d => {
+    const on = d.dataset.ed === state.edition;
+    d.classList.toggle("active", on);
+    d.setAttribute("aria-selected", on);
+  });
 
   const ed = EDITIONS[state.edition];
   const pack = document.getElementById("booster-pack");
@@ -1152,11 +1167,45 @@ function renderEditionPicker() {
   }
 }
 
-document.getElementById("edition-picker").addEventListener("click", e => {
-  const btn = e.target.closest(".vitrine-item");
-  if (!btn || btn.dataset.ed === state.edition) return;
-  state.edition = btn.dataset.ed;
+function selectEdition(id) {
+  if (!EDITIONS[id] || id === state.edition) return;
+  state.edition = id;
   saveState();
+  const pack = document.getElementById("booster-pack");
+  pack.classList.remove("cf-pop");
+  void pack.offsetWidth;   // relance l'animation
+  pack.classList.add("cf-pop");
+}
+function stepEdition(dir) {
+  const ids = Object.keys(EDITIONS);
+  selectEdition(ids[(ids.indexOf(state.edition) + dir + ids.length) % ids.length]);
+}
+document.getElementById("booster-pack").addEventListener("animationend", e => { if (e.animationName === "cfPop") e.currentTarget.classList.remove("cf-pop"); });
+// Glisser à gauche / à droite sur la vitrine (doigt ou souris) ; un glissé n'ouvre pas le booster du centre
+const coverflow = document.getElementById("coverflow");
+let cfStart = null, cfSwiped = false;
+coverflow.addEventListener("pointerdown", e => { cfStart = { x: e.clientX, y: e.clientY }; cfSwiped = false; });
+coverflow.addEventListener("pointerup", e => {
+  if (!cfStart) return;
+  const dx = e.clientX - cfStart.x, dy = e.clientY - cfStart.y;
+  cfStart = null;
+  if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { cfSwiped = true; stepEdition(dx < 0 ? 1 : -1); }
+});
+coverflow.addEventListener("pointercancel", () => { cfStart = null; });
+coverflow.addEventListener("click", e => {
+  if (cfSwiped) { cfSwiped = false; e.stopPropagation(); e.preventDefault(); return; }
+  const arrow = e.target.closest("[data-cf]");
+  if (arrow) { stepEdition(Number(arrow.dataset.cf)); return; }
+  const side = e.target.closest(".cf-item");
+  if (side) selectEdition(side.dataset.ed);
+}, true);
+coverflow.addEventListener("keydown", e => {
+  if (e.key === "ArrowLeft") { stepEdition(-1); e.preventDefault(); }
+  else if (e.key === "ArrowRight") { stepEdition(1); e.preventDefault(); }
+});
+document.getElementById("cf-dots").addEventListener("click", e => {
+  const dot = e.target.closest(".cf-dot");
+  if (dot) selectEdition(dot.dataset.ed);
 });
 
 /* --- PROGRESSION, SCORE & NIVEAU --- */

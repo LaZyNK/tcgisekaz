@@ -242,41 +242,61 @@ body::before {
 /* =====================================================================
    SÉLECTEUR D'ÉDITION
    ===================================================================== */
-/* Vitrine des boosters : une étagère de paquets miniatures, celui choisi se soulève */
-.edition-picker {
-  display: flex; gap: 1rem; justify-content: center; align-items: flex-end;
-  max-width: 100%; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: thin;
-  padding: 1.1rem 1.2rem 0; margin-bottom: 0.2rem;
-  background: linear-gradient(180deg, transparent 72%, rgba(217, 180, 90, 0.10) 72%, rgba(20, 12, 14, 0.9) 100%);
-  border-bottom: 3px solid var(--gold-line);
-  border-radius: 14px 14px 4px 4px;
-  box-shadow: 0 10px 18px -10px rgba(0, 0, 0, 0.9);
+/* Vitrine des boosters en carrousel : le booster choisi au centre, les autres sur la même ligne, plus petits et
+   inclinés vers lui ; on glisse à gauche ou à droite pour changer */
+.coverflow {
+  --cf-step: 175px;      /* écart entre deux boosters */
+  position: relative; width: 100%; max-width: 900px; height: 400px;
+  display: flex; align-items: center; justify-content: center;
+  perspective: 1100px; touch-action: pan-y; user-select: none; -webkit-user-select: none;
+  overflow-x: clip; overflow-y: visible; padding: 0 0.5rem;
 }
-.vitrine-item {
-  flex: 0 0 auto; scroll-snap-align: center;
-  display: flex; flex-direction: column; align-items: center; gap: 0.35rem;
-  background: none; border: none; padding: 0 0 0.5rem; cursor: pointer; color: #cfc4b0;
-  transition: transform 0.25s ease, color 0.2s;
+.cf-track { position: absolute; inset: 0; pointer-events: none; }
+.cf-item {
+  position: absolute; left: 50%; top: 50%; width: 240px; height: 360px; margin: -180px 0 0 -120px;
+  border: none; border-radius: 12px; padding: 0; cursor: pointer; pointer-events: auto;
+  background-size: 100% 100%; background-repeat: no-repeat; color: #fff;
+  font-weight: 800; font-size: 1.6rem; letter-spacing: 0.06em; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 0 0 3px rgba(217, 180, 90, 0.5), 0 18px 30px rgba(0, 0, 0, 0.7);
+  z-index: calc(10 - var(--d));
+  opacity: calc(1 - var(--d) * 0.25);
+  filter: brightness(calc(1 - var(--d) * 0.22));
+  transform:
+    translateX(calc(var(--o) * var(--cf-step) - var(--o) * var(--d) * 22px))
+    scale(calc(1 - var(--d) * 0.2))
+    rotateY(calc(var(--o) * -28deg));
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s, filter 0.45s;
 }
-.vitrine-pack {
-  position: relative; width: 74px; height: 104px; border-radius: 6px;
-  background-size: cover; background-position: center;
-  border: 1px solid rgba(217, 180, 90, 0.35);
-  box-shadow: 0 6px 12px rgba(0, 0, 0, 0.6);
-  display: flex; align-items: center; justify-content: center; text-align: center;
-  font-size: 0.68rem; font-weight: 800; letter-spacing: 0.06em; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
-  filter: saturate(0.7) brightness(0.8);
-  transition: filter 0.25s, box-shadow 0.25s, border-color 0.25s;
+.cf-item.has-art { background-color: transparent; box-shadow: none; filter: brightness(calc(1 - var(--d) * 0.22)) drop-shadow(0 16px 18px rgba(0, 0, 0, 0.75)); }
+.cf-item.has-art span { display: none; }
+.cf-item.is-center { visibility: hidden; }   /* le vrai booster (#booster-pack) est dessiné à sa place */
+.cf-item:hover:not(.is-center) { filter: brightness(1); }
+.coverflow .booster-pack { z-index: 20; }
+.booster-pack.cf-pop { animation: cfPop 0.35s ease-out; }
+@keyframes cfPop { from { transform: scale(0.88); opacity: 0.6; } to { transform: scale(1); opacity: 1; } }
+.cf-arrow {
+  position: absolute; top: 50%; z-index: 30; transform: translateY(-50%);
+  width: 42px; height: 42px; border-radius: 50%; cursor: pointer;
+  background: rgba(10, 7, 9, 0.85); border: 1px solid var(--gold-line); color: var(--gold-hi);
+  font-size: 1.7rem; line-height: 1; display: flex; align-items: center; justify-content: center; padding-bottom: 4px;
 }
-.vitrine-pack.has-art { font-size: 0; }
-.vitrine-pack.special::after { content: "★"; position: absolute; top: 3px; right: 5px; font-size: 0.8rem; color: #facc15; }
-.vitrine-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.05em; white-space: nowrap; }
-.vitrine-label small { display: block; font-size: 0.62rem; font-weight: 600; opacity: 0.7; text-align: center; }
-.vitrine-item:hover { transform: translateY(-4px); }
-.vitrine-item:hover .vitrine-pack { filter: none; }
-.vitrine-item.active { transform: translateY(-10px); color: #fff; }
-.vitrine-item.active .vitrine-pack { filter: none; border-color: var(--gold-hi); box-shadow: 0 0 18px rgba(243, 220, 154, 0.55), 0 10px 16px rgba(0, 0, 0, 0.7); }
-@media (prefers-reduced-motion: reduce) { .vitrine-item, .vitrine-item.active, .vitrine-item:hover { transform: none; } }
+.cf-arrow:hover { border-color: var(--gold-hi); box-shadow: 0 0 12px rgba(243, 220, 154, 0.4); }
+.cf-prev { left: 0.4rem; } .cf-next { right: 0.4rem; }
+.cf-dots { display: flex; gap: 0.6rem; justify-content: center; margin-top: -0.6rem; }
+.cf-dot {
+  width: 12px; height: 12px; border-radius: 50%; padding: 0; cursor: pointer;
+  background: transparent; border: 2px solid var(--gold-line); transition: background 0.2s, transform 0.2s;
+}
+.cf-dot.active { background: var(--gold-hi); border-color: var(--gold-hi); transform: scale(1.25); }
+@media (max-width: 768px) {
+  .coverflow { --cf-step: 120px; height: 390px; }
+  .cf-item { transform:
+    translateX(calc(var(--o) * var(--cf-step) - var(--o) * var(--d) * 14px))
+    scale(calc(1 - var(--d) * 0.22))
+    rotateY(calc(var(--o) * -30deg)); }
+  .cf-arrow { width: 34px; height: 34px; font-size: 1.4rem; }
+}
+@media (prefers-reduced-motion: reduce) { .cf-item { transition: none; } .booster-pack.cf-pop { animation: none; } }
 
 /* =====================================================================
    BOOSTER
@@ -903,8 +923,6 @@ select {
   .logo-link { width: 64px; height: 64px; left: 0.7rem; top: 8px; }
   .nav-pills { max-width: 100%; overflow-x: auto; }
   .currencies { flex-wrap: wrap; justify-content: center; max-width: 100%; }
-  .edition-picker { justify-content: flex-start; gap: 0.7rem; }
-  .vitrine-pack { width: 62px; height: 88px; }
   .nav-btn { padding: 0.45rem 0.8rem; font-size: 0.85rem; }
   .container { padding-top: 2.2rem; }
   .flip-slot { height: 280px; }

@@ -54,7 +54,9 @@
       <h1 class="section-title">OUVRE UN BOOSTER</h1>
 
       <div class="booster-stage">
-        <div id="edition-picker" class="edition-picker"></div>
+        <div class="coverflow" id="coverflow">
+          <button class="cf-arrow cf-prev" data-cf="-1" aria-label="Booster précédent">‹</button>
+          <div id="edition-picker" class="cf-track"></div>
         <div id="booster-pack" class="booster-pack">
           <div class="booster-foil"></div>
           <div class="booster-art">
@@ -64,6 +66,9 @@
           </div>
           <div class="booster-counter">×<span id="pack-count">2</span></div>
         </div>
+          <button class="cf-arrow cf-next" data-cf="1" aria-label="Booster suivant">›</button>
+        </div>
+        <div class="cf-dots" id="cf-dots" role="tablist" aria-label="Choix du booster"></div>
         <p class="pack-info">5 cartes • 1 rare minimum</p>
 
         <div class="booster-actions">
