@@ -1101,9 +1101,16 @@ function renderEditionPicker() {
   if (!EDITIONS[state.edition]) state.edition = "E1";
 
   const picker = document.getElementById("edition-picker");
-  picker.innerHTML = Object.entries(EDITIONS).map(([id, ed]) =>
-    `<button class="edition-btn ${state.edition === id ? "active" : ""}" data-ed="${id}">${ed.tag}</button>`
-  ).join("");
+  // Vitrine : chaque booster en miniature (son illustration, sinon son dégradé et son nom)
+  picker.innerHTML = Object.entries(EDITIONS).map(([id, ed]) => {
+    const look = ed.pack ? `background-image:url('${ed.pack}')` : `background:${ed.gradient}`;
+    return `<button class="vitrine-item ${state.edition === id ? "active" : ""}" data-ed="${id}" aria-pressed="${state.edition === id}" aria-label="Booster ${ed.name}">
+      <span class="vitrine-pack ${ed.pack ? "has-art" : ""} ${ed.special ? "special" : ""}" style="${look}">${ed.name}</span>
+      <span class="vitrine-label">${ed.name}<small>${ed.tag}</small></span>
+    </button>`;
+  }).join("");
+  const active = picker.querySelector(".vitrine-item.active");
+  if (active && picker.scrollWidth > picker.clientWidth) picker.scrollLeft = active.offsetLeft - (picker.clientWidth - active.offsetWidth) / 2;
 
   const ed = EDITIONS[state.edition];
   const pack = document.getElementById("booster-pack");
@@ -1146,7 +1153,7 @@ function renderEditionPicker() {
 }
 
 document.getElementById("edition-picker").addEventListener("click", e => {
-  const btn = e.target.closest(".edition-btn");
+  const btn = e.target.closest(".vitrine-item");
   if (!btn || btn.dataset.ed === state.edition) return;
   state.edition = btn.dataset.ed;
   saveState();
