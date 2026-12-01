@@ -1,4 +1,4 @@
-import { ISEKAZ_EDITION } from "../config/packs.ts";
+import { CHIBI_EDITION, ISEKAZ_EDITION } from "../config/packs.ts";
 import type { CardCatalog, PlayerStats, Reward } from "./types.ts";
 
 /** Everything achievements are computed from, loaded once per request. */
@@ -36,6 +36,10 @@ export const ACHIEVEMENTS: readonly Achievement[] = [
   { id: "sec1", label: "Chasseur de secrètes", desc: "Obtiens une carte secrète", reward: { gems: 40 }, progress: (f, c) => count(ownedWhere(f, c, (x) => x.rarity === "SEC"), 1) },
   { id: "isk5", label: "Voyageur d'un autre monde", desc: "Possède 5 cartes Isekaz différentes", reward: { gems: 60 }, progress: (f, c) => count(ownedWhere(f, c, (x) => x.edition === ISEKAZ_EDITION), 5) },
   { id: "iskall", label: "Maître Isekaz", desc: "Possède toutes les cartes Isekaz", reward: { gems: 200, title: "title:r_isekaz" }, progress: (f, c) => count(ownedWhere(f, c, (x) => x.edition === ISEKAZ_EDITION), c.list.filter((x) => x.edition === ISEKAZ_EDITION).length) },
+  { id: "var1", label: "Chasseur de variantes", desc: "Obtiens une carte variante", reward: { gems: 75 }, progress: (f, c) => count(ownedWhere(f, c, (x) => x.rarity === "VAR"), 1) },
+  { id: "chb10", label: "Petit mais costaud", desc: "Possède 10 cartes Chibi différentes", reward: { coins: 150, gems: 15 }, progress: (f, c) => count(ownedWhere(f, c, (x) => x.edition === CHIBI_EDITION), 10) },
+  { id: "chb30", label: "Fan de chibis", desc: "Possède 30 cartes Chibi différentes", reward: { gems: 80 }, progress: (f, c) => count(ownedWhere(f, c, (x) => x.edition === CHIBI_EDITION), 30) },
+  { id: "chball", label: "Maître Chibi", desc: "Possède toutes les cartes Chibi", reward: { gems: 300, title: "title:r_chibi" }, progress: (f, c) => count(ownedWhere(f, c, (x) => x.edition === CHIBI_EDITION), c.list.filter((x) => x.edition === CHIBI_EDITION).length) },
   { id: "gr1", label: "Premier grading", desc: "Gradue 1 carte", reward: { coins: 80, gems: 5 }, progress: (f) => count(f.stats.cardsGraded, 1) },
   { id: "gr10", label: "Expert", desc: "Gradue 10 cartes", reward: { gems: 30 }, progress: (f) => count(f.stats.cardsGraded, 10) },
   { id: "gr50", label: "Maître gradeur", desc: "Gradue 50 cartes", reward: { gems: 100 }, progress: (f) => count(f.stats.cardsGraded, 50) },

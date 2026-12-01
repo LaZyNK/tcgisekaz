@@ -28,6 +28,7 @@ const COSM = {
 const REWARD_TITLES = {
   "title:r_packs": "Ouvreur compulsif", "title:r_cards": "Collectionneur complet", "title:r_isekaz": "Maître Isekaz", "title:r_black": "Black Label",
   "title:r_complete": "Perfectionniste", "title:r_trader": "Négociateur", "title:r_merchant": "Marchand", "title:r_streak": "Fidèle au poste",
+  "title:r_chibi": "Maître Chibi",
 };
 const SLOT_NAMES = { frame: "Cadres", cardback: "Dos de carte", banner: "Bannières", title: "Titres" };
 // Bannière « a101 » = illustration de la carte 101 (le serveur la fournit si elle est visible pour ce joueur)

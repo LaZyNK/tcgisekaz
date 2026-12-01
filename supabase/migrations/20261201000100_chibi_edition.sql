@@ -71,3 +71,7 @@ insert into public.cards (id, name, rarity, edition, series, handmade, emoji, bg
   ('164', 'Chibi Louveteau Astral (Variante)', 'VAR', 'E5', null, false, '🐺✨', 'linear-gradient(135deg, #db2777, #22d3ee)'),
   ('165', 'Chibi Kraken Éveillé (Variante)', 'VAR', 'E5', null, false, '🐙✨', 'linear-gradient(135deg, #7c3aed, #34d399)')
 on conflict (id) do nothing;
+
+-- Title of the "Maître Chibi" achievement (own every Chibi card)
+insert into public.cosmetics (id, slot, origin, price, label) values ('title:r_chibi', 'title', 'achievement', null, 'Maître Chibi')
+on conflict (id) do nothing;

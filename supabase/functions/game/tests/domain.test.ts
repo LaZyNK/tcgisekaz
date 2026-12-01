@@ -15,7 +15,7 @@ import { clampInt, toInt } from "../utils/validation.ts";
 
 const card = (id: string, rarity: Card["rarity"], edition = "E1", handmade = false): Card => ({ id, name: "Card " + id, rarity, edition, series: null, handmade });
 const CATALOG: CardCatalog = (() => {
-  const list = [card("a", "C"), card("b", "UC"), card("c", "R"), card("d", "UR"), card("e", "SEC"), card("i1", "C", "E4"), card("i2", "SEC", "E4", true)];
+  const list = [card("a", "C"), card("b", "UC"), card("c", "R"), card("d", "UR"), card("e", "SEC"), card("i1", "C", "E4"), card("i2", "SEC", "E4", true), card("k1", "C", "E5"), card("k2", "VAR", "E5")];
   return { list, byId: new Map(list.map((c) => [c.id, c])) };
 })();
 const slab = (id: string, cardId: string, grade: number, quality: number): Slab => ({
@@ -101,7 +101,7 @@ Deno.test("achievements: ids are unique and progress is capped at the target", (
   assertEquals(new Set(ACHIEVEMENTS.map((a) => a.id)).size, ACHIEVEMENTS.length);
   const facts = {
     stats: { packsOpened: 9999, cardsGraded: 0, gamesWon: 0, cardsRecycled: 0, discoveries: 0, tradesCompleted: 0, sales: 0, purchases: 0 },
-    ownedCardIds: new Set(["i1", "i2", "e"]), hasGemMint: false, hasBlackLabel: true, completedCards: 0, dailyStreak: 8, bonusesClaimed: 1,
+    ownedCardIds: new Set(["i1", "i2", "e", "k2"]), hasGemMint: false, hasBlackLabel: true, completedCards: 0, dailyStreak: 8, bonusesClaimed: 1,
   };
   const progress = (id: string) => ACHIEVEMENTS.find((a) => a.id === id)!.progress(facts, CATALOG);
   assertEquals(progress("pk500"), [500, 500]);
@@ -109,7 +109,8 @@ Deno.test("achievements: ids are unique and progress is capped at the target", (
   assertEquals(progress("iskall"), [2, 2]);
   assertEquals(progress("isk5"), [2, 5]);
   assertEquals([progress("black"), progress("gem10"), progress("st7"), progress("disc")], [[1, 1], [0, 1], [7, 7], [1, 2]]);
-  assertEquals(progress("ucall"), [3, CATALOG.list.length]);
+  assertEquals([progress("var1"), progress("chb10"), progress("chball")], [[1, 1], [1, 10], [1, 2]]);
+  assertEquals(progress("ucall"), [4, CATALOG.list.length]);
 });
 
 Deno.test("monthly rewards by rank", () => {
