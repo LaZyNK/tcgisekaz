@@ -197,10 +197,10 @@ function adminCardForm() {
     <div class="admin-card-form" id="adm-card-form">
       <div class="admin-card-preview" id="adm-card-preview" style="background:${esc(c.bg)}">${esc(c.emoji)}</div>
       <div class="admin-form">
-        <label>Identifiant <input id="adm-card-id" maxlength="3" value="${esc(c.id)}" ${isNew ? "" : "readonly"}></label>
+        <label>Numéro <input id="adm-card-id" maxlength="3" inputmode="numeric" value="${esc(c.id)}"></label>
         <label>Nom <input id="adm-card-name" maxlength="60" value="${esc(c.name)}"></label>
         <label>Rareté <select id="adm-card-rarity">${options(RARITY_CONFIG, c.rarity, v => v.label)}</select></label>
-        <label>Édition <select id="adm-card-edition">${options(EDITIONS, c.edition, v => v.name)}</select></label>
+        <label>Série (booster) <select id="adm-card-edition">${options(EDITIONS, c.edition, v => v.name)}</select></label>
         <label>Emoji <input id="adm-card-emoji" maxlength="32" value="${esc(c.emoji)}"></label>
         <label>Dégradé <span class="admin-colors"><input type="color" id="adm-card-bg1" value="${color1}"><input type="color" id="adm-card-bg2" value="${color2}"></span></label>
         <label class="wide">Illustration (facultative) <input type="file" id="adm-card-image" accept="image/*"></label>
@@ -209,7 +209,7 @@ function adminCardForm() {
           <button class="btn-primary" data-adm="save-card">ENREGISTRER</button>
           <button class="btn-secondary" data-adm="cancel-card">ANNULER</button>
         </div>
-        <p class="soc-muted wide">L'emoji et le dégradé sont dessinés tant que la carte n'a pas d'illustration. L'illustration peut être un WebP, un PNG ou un JPEG : elle est ramenée à un carré de 512 × 512 (un WebP animé de cette taille est gardé tel quel), et les extraits des mini-jeux Pixel et Zoom sont préparés ici, dans ce navigateur.</p>
+        <p class="soc-muted wide">Changer le numéro d'une carte déplace aussi ses exemplaires, ses cartes gradées, ses ventes, ses échanges et son illustration (impossible pour une carte montrée par une bannière de la boutique). L'emoji et le dégradé sont dessinés tant que la carte n'a pas d'illustration. L'illustration peut être un WebP, un PNG ou un JPEG : elle est ramenée à un carré de 512 × 512 (un WebP animé de cette taille est gardé tel quel), et les extraits des mini-jeux Pixel et Zoom sont préparés ici, dans ce navigateur.</p>
       </div>
     </div>`;
 }
@@ -268,11 +268,17 @@ async function adminSaveCard() {
   const field = id => document.getElementById(id);
   const isNew = ADMIN.editing === "new";
   const before = isNew ? null : ADMIN.cards.find(c => c.id === ADMIN.editing);
+  const id = field("adm-card-id").value.trim();
   const body = {
-    id: field("adm-card-id").value.trim(), name: field("adm-card-name").value, rarity: field("adm-card-rarity").value,
+    id: isNew ? id : before.id, name: field("adm-card-name").value, rarity: field("adm-card-rarity").value,
     edition: field("adm-card-edition").value, emoji: field("adm-card-emoji").value,
     bg: adminGradient(field("adm-card-bg1").value, field("adm-card-bg2").value), handmade: field("adm-card-handmade").checked,
   };
+  const renumbered = !isNew && id !== before.id;
+  if (renumbered) {
+    body.newId = id;
+    if (!confirm(`Changer le numéro de la carte ${before.id} en ${id} ? Ses exemplaires, cartes gradées, ventes et échanges suivent ; les bannières et les liens qui la nomment par son ancien numéro ne la trouveront plus.`)) return;
+  }
   if (before && before.rarity !== body.rarity && !confirm("Changer la rareté modifie le score et le niveau de tous les joueurs qui possèdent cette carte. Continuer ?")) return;
   const image = field("adm-card-image").files[0];   // read before the form is drawn again
   const r = await api(isNew ? "admin_catalog_card_create" : "admin_catalog_card_update", body);
@@ -283,7 +289,7 @@ async function adminSaveCard() {
   if (!adminIsAdmin()) return;
   drawAdminCards();
   showToast(isNew ? "✅ Carte créée" : "✅ Carte enregistrée");
-  if (image) await adminUploadImage(body.id, image);
+  if (image) await adminUploadImage(id, image);
 }
 
 async function adminDeleteCard(id) {

@@ -56,6 +56,21 @@ export async function updateCard(db: Db, c: CardFields): Promise<boolean> {
   return rows.length > 0;
 }
 
+/**
+ * Gives a card a new id. Every table that refers to it follows (ON UPDATE CASCADE, see the card_renumber migration).
+ * False when there is no such card; fails with a unique violation (23505) when the new id is taken.
+ */
+export async function renumberCard(db: Db, id: string, newId: string): Promise<boolean> {
+  const rows = await db`update cards set id = ${newId} where id = ${id} returning 1`;
+  return rows.length > 0;
+}
+
+/** Cosmetics named after a card (`banner:a101` shows the art of card 101): they would show another card once renumbered. */
+export async function cosmeticsNamedAfter(db: Db, id: string): Promise<string[]> {
+  const rows = await db<{ id: string }[]>`select id from cosmetics where id = ${"banner:a" + id}`;
+  return rows.map((r) => r.id);
+}
+
 /** False when there is no such card. Fails with a foreign key error (23503) when something still refers to it. */
 export async function deleteCard(db: Db, id: string): Promise<boolean> {
   const rows = await db`delete from cards where id = ${id} returning 1`;

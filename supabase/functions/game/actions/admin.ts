@@ -1,6 +1,7 @@
 import {
   ADMIN_MAX_BALANCE, ADMIN_MAX_CARD_QUANTITY, ADMIN_PLAYER_SEARCH_MAX_LENGTH, ADMIN_PLAYERS_PAGE_SIZE,
 } from "../config/admin.ts";
+import { CARD_ID_PATTERN } from "../config/catalog.ts";
 import { GEM_MINT_GRADE, GRADES } from "../config/grading.ts";
 import { BIO_MAX_LENGTH, USERNAME_PATTERN } from "../config/social.ts";
 import { type ActionContext, type ActionHandler, readOnly } from "../core/context.ts";
@@ -11,7 +12,9 @@ import { plainSlab } from "../domain/grading.ts";
 import type { Card } from "../domain/types.ts";
 import { type AdminPlayerPatch, findPlayerForAdmin, searchPlayers, updatePlayer } from "../repositories/admin.ts";
 import { replaceImage } from "../repositories/card-images.ts";
-import { cardExists, deleteCard, insertCard, invalidateCatalog, listCatalog, updateCard } from "../repositories/cards.ts";
+import {
+  cardExists, cosmeticsNamedAfter, deleteCard, insertCard, invalidateCatalog, listCatalog, renumberCard, updateCard,
+} from "../repositories/cards.ts";
 import { addCards, removeCards } from "../repositories/collection.ts";
 import { findCosmetic, grantCosmetic, revokeCosmetic } from "../repositories/cosmetics.ts";
 import { lockPlayers } from "../repositories/players.ts";
@@ -196,8 +199,24 @@ const catalogCreateCard: ActionHandler = async (ctx) => {
   return catalogList(ctx);
 };
 
+/** Saves a card whole. With `newId`, the card is renumbered first (everything that refers to it follows). */
 const catalogUpdateCard: ActionHandler = async (ctx) => {
-  if (!(await updateCard(ctx.db, cardFieldsOf(ctx)))) fail("not_found", "Carte introuvable.");
+  const card = cardFieldsOf(ctx);
+  const newId = ctx.body.newId === undefined ? card.id : text(ctx.body.newId).trim();
+  if (newId !== card.id) {
+    if (!CARD_ID_PATTERN.test(newId)) fail("bad_request", "Nouveau numéro invalide : 3 chiffres (par exemple 106).");
+    if ((await cosmeticsNamedAfter(ctx.db, card.id)).length) {
+      fail("unavailable", "Une bannière de la boutique montre cette carte par son numéro : elle ne peut pas être renumérotée.");
+    }
+    try {
+      if (!(await renumberCard(ctx.db, card.id, newId))) fail("not_found", "Carte introuvable.");
+    } catch (e) {
+      if ((e as { code?: string }).code === "23505") fail("already", "Ce numéro est déjà pris par une autre carte.");
+      throw e;
+    }
+    card.id = newId;
+  }
+  if (!(await updateCard(ctx.db, card))) fail("not_found", "Carte introuvable.");
   invalidateCatalog();
   return catalogList(ctx);
 };

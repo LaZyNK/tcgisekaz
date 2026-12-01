@@ -431,6 +431,35 @@ dbTest("an admin edits a card, and a creation or edit with a wrong value writes 
   assert(before !== undefined);
 });
 
+dbTest("an admin renumbers a card somebody holds: the copies, slabs and image follow, a taken number is refused", async () => {
+  const { admin, target } = await setup();
+  const id = String(Number(await freeCardId()) + 600);   // away from the numbers the other tests take
+  const taken = String(Number(id) + 1).padStart(3, "0");
+  const newId = String(Number(id) + 2).padStart(3, "0");
+  assert((await act(admin, "admin_catalog_card_create", { ...CARD, id })).ok);
+  assert((await act(admin, "admin_catalog_card_create", { ...CARD, id: taken })).ok);
+  assert((await act(admin, "admin_card_give", { playerId: target.id, cardId: id, quantity: 2 })).ok);
+  await giveSlab(target.id, id, 9);
+  const [image] = await sql<{ path: string }[]>`select path from card_images where card_id = ${id}`;
+
+  const refused = await act(admin, "admin_catalog_card_update", { ...CARD, id, newId: taken });
+  assertEquals([refused.ok, refused.error], [false, "already"]);
+  assertEquals((await act(admin, "admin_catalog_card_update", { ...CARD, id, newId: "12" })).error, "bad_request");
+
+  const moved = await act(admin, "admin_catalog_card_update", { ...CARD, id, newId, name: "Renumérotée", edition: "E5" });
+  assert(moved.ok, moved.message);
+  const card = moved.result.cards.find((c: { id: string }) => c.id === newId);
+  assertEquals([card.name, card.edition, moved.result.cards.some((c: { id: string }) => c.id === id)], ["Renumérotée", "E5", false]);
+  assertEquals((await sql`select quantity from player_cards where player_id = ${target.id} and card_id = ${newId}`)[0].quantity, 2);
+  assertEquals((await sql`select 1 from slabs where owner_id = ${target.id} and card_id = ${newId}`).length, 1);
+  assertEquals((await sql`select path from card_images where card_id = ${newId}`)[0].path, image.path);
+
+  // a card a shop banner shows by its number keeps it
+  await sql`insert into cards (id, name, rarity, edition) values ('101', 'Bannière', 'SEC', 'E4') on conflict do nothing`;
+  const banner = await act(admin, "admin_catalog_card_update", { ...CARD, id: "101", edition: "E4", newId: "990" });
+  assertEquals([banner.ok, banner.error], [false, "unavailable"]);
+});
+
 dbTest("an unused card can be deleted, a card somebody holds cannot", async () => {
   const { admin, target } = await setup();
   const free = await freeCardId();
