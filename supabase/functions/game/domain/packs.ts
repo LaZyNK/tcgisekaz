@@ -1,14 +1,18 @@
 import { CLASSIC_PACK_REGULAR_CARDS, ISEKAZ_HANDMADE_CHANCE, ISEKAZ_PACK_SIZE } from "../config/packs.ts";
-import { RARE_SLOT_RARITIES, RARITY_RULES } from "../config/rarity.ts";
+import { EDITION_DROP_WEIGHTS, RARE_SLOT_RARITIES, RARITY_RULES } from "../config/rarity.ts";
 import { pick, rnd } from "../utils/random.ts";
 import type { Card } from "./types.ts";
 
+export function dropWeight(card: Card): number {
+  return EDITION_DROP_WEIGHTS[card.edition]?.[card.rarity] ?? RARITY_RULES[card.rarity].dropWeight;
+}
+
 /** Draws one card, weighted by rarity. */
 export function rollCard(pool: readonly Card[]): Card {
-  const total = pool.reduce((sum, c) => sum + RARITY_RULES[c.rarity].dropWeight, 0);
+  const total = pool.reduce((sum, c) => sum + dropWeight(c), 0);
   let r = rnd() * total;
   for (const card of pool) {
-    const weight = RARITY_RULES[card.rarity].dropWeight;
+    const weight = dropWeight(card);
     if (r < weight) return card;
     r -= weight;
   }

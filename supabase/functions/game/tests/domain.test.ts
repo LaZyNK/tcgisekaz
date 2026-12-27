@@ -1,11 +1,11 @@
-import { assert, assertEquals, assertNotEquals } from "@std/assert";
+import { assert, assertAlmostEquals, assertEquals, assertNotEquals } from "@std/assert";
 import { ACHIEVEMENTS } from "../domain/achievements.ts";
 import { rollGrade, rollSlab } from "../domain/grading.ts";
 import { sanitizeGuestImport } from "../domain/guest-import.ts";
 import { countItems, normalizeItemRequest } from "../domain/items.ts";
 import { rewardForRank } from "../domain/monthly.ts";
 import { renderNotification } from "../domain/notifications.ts";
-import { drawClassicPack, drawIsekazPack } from "../domain/packs.ts";
+import { drawClassicPack, drawIsekazPack, dropWeight } from "../domain/packs.ts";
 import { DAILY_QUESTS, dailyQuestsFor, pickQuests, weeklyQuestsFor } from "../domain/quests.ts";
 import { duplicateSlabs, newSlabUid, slabRecycleValue } from "../domain/slabs.ts";
 import type { Card, CardCatalog, Slab } from "../domain/types.ts";
@@ -44,6 +44,20 @@ Deno.test("packs have the right size, a guaranteed rare slot and Isekaz cards on
   assertEquals(iso.length, 10);
   assertEquals(iso[9].edition, "E4");
   assert(iso.slice(0, 9).every((c) => c.edition === "E1"));
+});
+
+Deno.test("the Chibi booster has the same odds of a secret card as the other classic boosters", () => {
+  const edition = (id: string, counts: Partial<Record<Card["rarity"], number>>) =>
+    Object.entries(counts).flatMap(([rarity, n]) => Array.from({ length: n }, (_, i) => card(`${rarity}${i}`, rarity as Card["rarity"], id)));
+  const share = (pool: Card[]) => {
+    const weight = (cards: Card[]) => cards.reduce((sum, c) => sum + dropWeight(c), 0);
+    return weight(pool.filter((c) => c.rarity === "SEC")) / weight(pool);
+  };
+  const origins = edition("E1", { C: 12, UC: 9, R: 5, UR: 3, SEC: 1 });
+  const chibi = edition("E5", { C: 24, UC: 18, R: 10, UR: 6, SEC: 7 });
+  const rare = (pool: Card[]) => pool.filter((c) => ["R", "UR", "SEC"].includes(c.rarity));
+  assertAlmostEquals(share(chibi), share(origins), 1e-12);
+  assertAlmostEquals(share(rare(chibi)), share(rare(origins)), 1e-12);
 });
 
 Deno.test("duplicate slabs keep the best one of each card and grade", () => {

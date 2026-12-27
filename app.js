@@ -2,7 +2,7 @@ const SAVE_KEY = "tcg_studio_save_v1";
 const FREE_PACK_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes entre chaque booster gratuit
 const PACK_COST = 150;
 const ISEKAZ_COST = 50;               // prix du booster Isekaz en diamants
-const ISEKAZ_CARDS = 10;              // 9 cartes des 3 éditions + 1 carte exclusive
+const ISEKAZ_CARDS = 10;              // 9 cartes des éditions classiques + 1 carte exclusive
 const ISEKAZ_HANDMADE_CHANCE = 0.03;  // chance, par booster, que la carte exclusive soit une « faite main »
 const DAILY_GEMS = 10;                // diamants du bonus quotidien
 const DAILY_BASE = 100;       // bonus quotidien de base
@@ -256,11 +256,11 @@ function formatDuration(ms) {
 
 /* --- TIRAGE ET OUVERTURE DE BOOSTER (1 PAR 1) --- */
 function rollCard(minRarity = null, edition = state.edition) {
-  // "ALL" = les 3 éditions classiques (l'édition spéciale Isekaz n'est jamais tirée ici)
+  // "ALL" = les éditions classiques (l'édition spéciale Isekaz n'est jamais tirée ici)
   let pool = CARD_DATABASE.filter(c => edition === "ALL" ? !EDITIONS[c.edition].special : c.edition === edition);
   if (minRarity) pool = pool.filter(c => ["R", "UR", "SEC"].includes(c.rarity));
 
-  const weighted = pool.map(card => ({ card, weight: RARITY_CONFIG[card.rarity].weight }));
+  const weighted = pool.map(card => ({ card, weight: EDITIONS[card.edition].weights?.[card.rarity] ?? RARITY_CONFIG[card.rarity].weight }));
   const totalWeight = weighted.reduce((acc, item) => acc + item.weight, 0);
   let rnd = Math.random() * totalWeight;
   for (const item of weighted) {
@@ -357,7 +357,7 @@ async function openPack(count = 1, autoBuy = false) {
     for (let n = 0; n < count; n++) {
       if (isIsekaz) {
         state.gems -= ISEKAZ_COST;
-        // 9 cartes tirées dans les 3 éditions + 1 carte exclusive Isekaz en dernière position
+        // 9 cartes tirées dans les éditions classiques + 1 carte exclusive Isekaz en dernière position
         for (let i = 0; i < ISEKAZ_CARDS - 1; i++) pulled.push(rollCard(null, "ALL"));
         pulled.push(rollIsekazExclusive());
       } else {
@@ -1107,7 +1107,7 @@ function renderEditionPicker() {
   const special = !!ed.special;
   pack.querySelector(".booster-art p").textContent = special ? `${ISEKAZ_CARDS} CARTES • 1 EXCLUSIVE` : "5 CARTES • 1 RARE MIN.";
   document.querySelector(".pack-info").textContent = special
-    ? `${ISEKAZ_CARDS} cartes des 3 éditions • 1 carte exclusive Isekaz (3 % de faite main)`
+    ? `${ISEKAZ_CARDS} cartes des éditions classiques • 1 carte exclusive Isekaz (3 % de faite main)`
     : "5 cartes • 1 rare minimum";
   pack.querySelector(".booster-counter").classList.toggle("hidden", special);
   document.getElementById("btn-buy-pack").classList.toggle("hidden", special);

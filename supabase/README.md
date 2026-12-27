@@ -159,7 +159,8 @@ Every write returns the player's sheet as it is afterwards. Things to know:
 - A card is validated strictly (`domain/catalog.ts`, patterns in `config/catalog.ts`): the browser puts its name, emoji and
   gradient into HTML, so anything but plain text, one emoji and `linear-gradient(135deg, #rrggbb, #rrggbb)` is refused.
   The id is three digits (a banner names the card it shows by its id), the series follows from the edition (Isekaz is
-  E4) and only E4 has handmade cards. A new edition needs pack art in the browser, so it is not something to create here.
+  E4) and only E4 has handmade cards. A new edition needs an entry in `EDITIONS` (cards.js), so it is not something to
+  create here. E5 (Chibi) comes after E4 in ids only: it is the fourth classic edition.
 - Changing a card takes effect for the rules after the 60 s cache of the catalog (at once in the instance that served the
   admin), and for the browser at its next load of the page. The cache is dropped before the transaction commits, so a
   request in the same instance can still re-cache the old catalog, and another instance can keep dealing a card that was
@@ -291,6 +292,11 @@ The old function keeps working with it.
 must be applied **before** the new function: it reads `uploaded_at` on every request. The old function keeps working with it.
 It fills the emoji and gradient of the 105 cards that exist from `cards.js`, and marks every existing image as uploaded
 (the script had run for all of them), so nothing changes for players when it is applied.
+
+`migrations/20261209000000_chibi_edition.sql` adds the Chibi edition (`E5`, shown as "Édition 04"): 65 classic cards,
+ids 106-170 (166-170 are secret duos). Deploy the function first (it must accept `E5`), then apply the migration, then ship the site at once: from
+the migration on, the Isekaz booster can deal Chibi cards, which a site without `E5` in `EDITIONS` does not display.
+The cards have no image until the upload script has run for them; the browser draws their emoji and gradient meanwhile.
 
 Rolling out the card images (in this order, so that nobody sees a broken image):
 
