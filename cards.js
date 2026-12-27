@@ -10,9 +10,8 @@ const EDITIONS = {
   E1: { name: "ORIGINS",  tag: "ÉDITION 01", gradient: "linear-gradient(135deg, #3b82f6 0%, #8b5cf6 50%, #ec4899 100%)", pack: "assets/boosters/origins.webp" },
   E2: { name: "ABYSSES",  tag: "ÉDITION 02", gradient: "linear-gradient(135deg, #10b981 0%, #0ea5e9 50%, #6366f1 100%)", pack: "assets/boosters/abysses.webp" },
   E3: { name: "ÉCLIPSE",  tag: "ÉDITION 03", gradient: "linear-gradient(135deg, #f59e0b 0%, #ef4444 50%, #7c3aed 100%)", pack: "assets/boosters/eclipse.webp" },
-  // Pas encore d'illustration de booster : le paquet est dessiné avec le dégradé. Ajouter `pack: "assets/boosters/chibi.webp"` quand elle existe.
   // `weights` : les 7 secrètes se partagent le poids de 2, pour garder les mêmes chances que les autres éditions (comme EDITION_DROP_WEIGHTS côté serveur).
-  E5: { name: "CHIBI",    tag: "ÉDITION 04", gradient: "linear-gradient(135deg, #f472b6 0%, #a78bfa 50%, #34d399 100%)", weights: { SEC: 2 / 7 } },
+  E5: { name: "CHIBI",    tag: "ÉDITION 04", gradient: "linear-gradient(135deg, #f472b6 0%, #a78bfa 50%, #34d399 100%)", pack: "assets/boosters/chibi.webp", weights: { SEC: 2 / 7 } },
   // Booster spécial payé en diamants : 9 cartes des éditions classiques + 1 carte de la série exclusive Isekaz
   E4: { name: "ISEKAZ",   tag: "SPÉCIAL ★",  gradient: "linear-gradient(135deg, #7f1d1d 0%, #b4161b 45%, #facc15 100%)", pack: "assets/boosters/isekaz.webp", special: true }
 };
