@@ -103,6 +103,20 @@ function duelCardHTML(c, { zone, slot = null, cls = "" }) {
   </button>`;
 }
 
+/* Mana et Ph dessinés dans les emplacements du décor (ronds et arcs autour de l'orbe) ; repère : 3 unités par pixel de l'image */
+const DUEL_DIALS = {
+  foe: { big: [372, 118], ph: [[471, 162], [540, 182], [606, 217]], label: [245, 262], phLabel: [675, 222], arc: "342,257 414,258 467,267 519,285 567,309 613,341 652,378 685,424 709,472 727,522 735,550" },
+  me: { big: [375, 1087], ph: [[473, 1058], [541, 1031], [609, 994]], label: [245, 1000], phLabel: [678, 1010], arc: "388,951 415,950 470,943 523,926 574,899 615,868 655,828 688,784 715,737 729,687 736,658" },
+};
+function duelDials(me, foe) {
+  const side = (s, d) => `<polyline class="arc-bg" points="${d.arc}"/>
+    <polyline class="arc-off" points="${d.arc}" pathLength="${DUEL.MANA_MAX}" stroke-dasharray=".76 .24"/>
+    ${s.mana ? `<polyline class="arc-on" points="${d.arc}" pathLength="${DUEL.MANA_MAX}" stroke-dasharray="${".76 .24 ".repeat(s.mana)}0 99"/>` : ""}
+    <text class="dial-mana" x="${d.big[0]}" y="${d.big[1]}">${s.mana}</text><text x="${d.label[0]}" y="${d.label[1]}">Mana</text>
+    ${d.ph.map(([x, y], i) => i < s.ph ? `<circle cx="${x}" cy="${y}" r="29"/>` : "").join("")}<text x="${d.phLabel[0]}" y="${d.phLabel[1]}">Ph</text>`;
+  return `<svg class="d-dials" viewBox="0 0 900 1260" role="img" aria-label="Toi : ${me.mana} mana, ${me.ph} Ph. Ordinateur : ${foe.mana} mana, ${foe.ph} Ph.">${side(foe, DUEL_DIALS.foe)}${side(me, DUEL_DIALS.me)}</svg>`;
+}
+
 function duelTargets() {
   if (!duelPick) return { free: false, ally: false, enemy: false };
   if (duelPick.zone === "hero") return { free: true, ally: false, enemy: false };
@@ -129,7 +143,6 @@ function drawDuel() {
     <div class="duel-bar"><span class="tag-test">En test</span><span>Tour ${duel.count} · ${mine ? "à toi" : duel.winner === null ? "ordinateur" : "terminé"}</span>
       <button class="btn-secondary soc-btn" data-duel="new">Recommencer</button><button class="btn-secondary soc-btn" data-go="play">Quitter</button></div>
     <div class="duel-stage">
-      <div class="d-cover c1"></div><div class="d-cover c2"></div><div class="d-cover c3"></div><div class="d-cover c4"></div><div class="d-cover c5"></div><div class="d-line"></div>
       <div class="d-hero foe" aria-hidden="true"></div><div class="d-hero me" aria-hidden="true"></div>
       <div class="d-pv foe" title="PV de l'ordinateur"><small>PV</small>${foe.pv}</div>
       <div class="d-pv me" title="Tes PV"><small>PV</small>${me.pv}</div>
@@ -140,7 +153,7 @@ function drawDuel() {
       <div class="d-zone d-field me">${field(me, "me")}</div>
       <div class="d-zone d-bench me">${bench(me, "me")}</div>
       <div class="d-heroes"><span>Cartes héroïques</span>${me.heroes.map(h => `<button class="d-heroic ${h.cost <= me.ph && mine ? "can" : ""} ${duelPick && duelPick.uid === h.uid ? "picked" : ""}" data-zone="hero" data-uid="${h.uid}"><i>${h.cost}</i><em>${escapeHTML(h.name)}</em><b>${h.atk}/${h.def}</b></button>`).join("") || "<small>Toutes invoquées</small>"}</div>
-      ${gauge(foe, "foe")}${gauge(me, "me")}
+      ${duelDials(me, foe)}${gauge(foe, "foe")}${gauge(me, "me")}
       <p class="d-hint" role="status">${escapeHTML(duelHint)}</p>
       <div class="d-actions"><button class="d-attack" data-duel="attack" ${ready ? "" : "disabled"}>Attaquer</button>
         <button class="d-end" data-duel="end" ${mine ? "" : "disabled"}>Fin du tour</button></div>
