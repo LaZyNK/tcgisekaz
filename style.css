@@ -37,8 +37,17 @@ body {
   font-weight: 600;
   font-size: 1.06rem;
   line-height: 1.4;
-  background-color: var(--ink);
+  /* Décor derrière toute la page : il défile avec elle et finit dans le noir. Plus sombre hors de l'accueil. */
+  --decor-top: 60px;
+  --decor-size: max(100vw, 1000px);
+  --decor-veil: rgba(10, 7, 9, 0.74);
+  background:
+    linear-gradient(var(--decor-veil), var(--decor-veil)) center var(--decor-top) / 100% var(--decor-size) no-repeat,
+    linear-gradient(transparent 72%, var(--ink) 99%) center var(--decor-top) / 100% var(--decor-size) no-repeat,
+    url("assets/refonte/decor.webp") var(--decor-x, 50%) var(--decor-top) / var(--decor-size) auto no-repeat,
+    var(--ink);
 }
+body[data-route=home] { --decor-veil: transparent; }
 
 /* Voile sombre : bords noirs, lueur rouge discrète au centre */
 body::before {
@@ -49,7 +58,7 @@ body::before {
   pointer-events: none;
   background:
     radial-gradient(ellipse at 50% 42%, rgba(150, 18, 24, 0.16) 0%, transparent 55%),
-    radial-gradient(ellipse at 50% 40%, rgba(0, 0, 0, 0) 35%, rgba(0, 0, 0, 0.82) 100%);
+    radial-gradient(ellipse at 50% 40%, rgba(0, 0, 0, 0) 35%, rgba(0, 0, 0, 0.5) 100%);
 }
 
 :focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 3px; }
@@ -150,15 +159,16 @@ body[data-route=home] .container { padding-top: 0; }
 .wordmark small { display: block; font-size: 0.46em; margin: 0 0 -0.08em 0.75em; }
 .wordmark.small { font-size: 1.9rem; text-shadow: 0 2px 0 #5c0d13; }
 .hero { position: relative; display: flex; align-items: center; min-height: clamp(360px, 44vw, 600px); padding-bottom: 60px; }
-/* L'illustration est calée au bord droit de l'écran et se fond dans le noir à gauche et en bas */
+/* Personnage détouré, posé sur le décor de la page ; le masque suit la silhouette, le dégradé adoucit le bas */
 .hero::before {
-  content: ""; position: absolute; z-index: -1; top: 0; right: calc(50% - 50vw); height: 100%; aspect-ratio: 1088 / 608; max-width: 100vw;
-  background: url("assets/refonte/heros.jpg") center / cover no-repeat;
-  clip-path: inset(0 0 0 1.5%);   /* évite un trait d'un pixel au bord du fondu */
-  -webkit-mask: linear-gradient(90deg, transparent 2%, #000 42%), linear-gradient(#000 66%, transparent 98%); -webkit-mask-composite: source-in;
-  mask: linear-gradient(90deg, transparent 2%, #000 42%), linear-gradient(#000 66%, transparent 98%); mask-composite: intersect;
+  content: ""; position: absolute; z-index: -1; bottom: 0; right: calc(50% - min(50vw, 690px)); height: calc(100% - 14px); aspect-ratio: 924 / 590;
+  background: url("assets/refonte/perso.jpg") center / 100% 100% no-repeat;
+  -webkit-mask: url("assets/refonte/perso-masque.png") center / 100% 100% no-repeat, linear-gradient(#000 80%, transparent); -webkit-mask-composite: source-in;
+  mask: url("assets/refonte/perso-masque.png") center / 100% 100% no-repeat, linear-gradient(#000 80%, transparent); mask-composite: intersect;
+  clip-path: inset(3px);   /* évite un trait au bord du masque */
 }
-.hero-text { text-align: center; padding: 1rem 0; }
+.hero-text { position: relative; text-align: center; padding: 1rem 0; }
+.hero-text::before { content: ""; position: absolute; z-index: -1; inset: -2rem -3rem; background: radial-gradient(closest-side, rgba(8, 4, 6, 0.62), transparent); }
 .hero-tagline { margin: 0.9rem 0 1.5rem; font-family: 'Noto Serif', Georgia, serif; font-weight: 500; font-size: clamp(1rem, 1.7vw, 1.25rem); color: #f3e9ea; text-shadow: 0 2px 8px #000; }
 .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.9rem; }
 
@@ -1019,7 +1029,12 @@ select {
   .panel-stage { height: 210px; }
   .hero { min-height: 560px; align-items: flex-end; padding-bottom: 64px; }
   .hero-text { width: 100%; }
-  .hero::before { clip-path: none; height: 350px; width: 100vw; aspect-ratio: auto; background-position: 48% top; -webkit-mask: linear-gradient(#000 55%, transparent 97%); mask: linear-gradient(#000 55%, transparent 97%); }
+  .hero-text::before { inset: -1rem 0; }
+  .hero::before {
+    clip-path: none; top: 10px; bottom: auto; left: -0.9rem; right: -0.9rem; height: 350px; aspect-ratio: auto;
+    background-size: auto 100%; background-position: 46% 0; -webkit-mask-size: auto 100%, auto; mask-size: auto 100%, auto; -webkit-mask-position: 46% 0, 0 0; mask-position: 46% 0, 0 0;
+  }
+  body { --decor-x: 88%; }
   .news-row { grid-template-columns: minmax(0, 1fr); gap: 1.3rem; }
   .news-img { height: 150px; }
   .site-footer { flex-direction: column; }
