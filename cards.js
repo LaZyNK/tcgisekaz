@@ -10,8 +10,8 @@ const EDITIONS = {
   E1: { name: "ORIGINS",  tag: "ÉDITION 01", gradient: "linear-gradient(135deg, #3b82f6 0%, #8b5cf6 50%, #ec4899 100%)", pack: "assets/boosters/origins.webp" },
   E2: { name: "ABYSSES",  tag: "ÉDITION 02", gradient: "linear-gradient(135deg, #10b981 0%, #0ea5e9 50%, #6366f1 100%)", pack: "assets/boosters/abysses.webp" },
   E3: { name: "ÉCLIPSE",  tag: "ÉDITION 03", gradient: "linear-gradient(135deg, #f59e0b 0%, #ef4444 50%, #7c3aed 100%)", pack: "assets/boosters/eclipse.webp" },
-  // `weights` : les 7 secrètes se partagent le poids de 2, pour garder les mêmes chances que les autres éditions (comme EDITION_DROP_WEIGHTS côté serveur).
-  E5: { name: "CHIBI",    tag: "ÉDITION 04", gradient: "linear-gradient(135deg, #f472b6 0%, #a78bfa 50%, #34d399 100%)", pack: "assets/boosters/chibi.webp", weights: { SEC: 2 / 7 } },
+  // `weights` : les 10 secrètes se partagent le poids de 2, pour garder les mêmes chances que les autres éditions (comme EDITION_DROP_WEIGHTS côté serveur).
+  E5: { name: "CHIBI",    tag: "ÉDITION 04", gradient: "linear-gradient(135deg, #f472b6 0%, #a78bfa 50%, #34d399 100%)", pack: "assets/boosters/chibi.webp", weights: { SEC: 2 / 10 } },
   // Booster spécial payé en diamants : 9 cartes des éditions classiques + 1 carte de la série exclusive Isekaz
   E4: { name: "ISEKAZ",   tag: "SPÉCIAL ★",  gradient: "linear-gradient(135deg, #7f1d1d 0%, #b4161b 45%, #facc15 100%)", pack: "assets/boosters/isekaz.webp", special: true }
 };
@@ -201,5 +201,8 @@ const CARD_DATABASE = [
   { id: "167", name: "Goûter Royal", rarity: "SEC", emoji: "🍰", bg: "linear-gradient(135deg, #db2777, #fde68a)", edition: "E5" },
   { id: "168", name: "La Meute sous la Lune", rarity: "SEC", emoji: "🌙", bg: "linear-gradient(135deg, #1e1b4b, #c4b5fd)", edition: "E5" },
   { id: "169", name: "Cendre et Ciel", rarity: "SEC", emoji: "💞", bg: "linear-gradient(135deg, #b91c1c, #67e8f9)", edition: "E5" },
-  { id: "170", name: "Virée en Soucoupe", rarity: "SEC", emoji: "🚀", bg: "linear-gradient(135deg, #4d7c0f, #5eead4)", edition: "E5" }
+  { id: "170", name: "Virée en Soucoupe", rarity: "SEC", emoji: "🚀", bg: "linear-gradient(135deg, #4d7c0f, #5eead4)", edition: "E5" },
+  { id: "171", name: "Le Héros et son Louveteau", rarity: "SEC", emoji: "🌌", bg: "linear-gradient(135deg, #312e81, #22d3ee)", edition: "E5" },
+  { id: "172", name: "Le Mage et son Dragon d'Encre", rarity: "SEC", emoji: "🪄", bg: "linear-gradient(135deg, #0f172a, #d4a94e)", edition: "E5" },
+  { id: "173", name: "Duel Soleil contre Lune", rarity: "SEC", emoji: "🌗", bg: "linear-gradient(135deg, #f59e0b, #4338ca)", edition: "E5" }
 ];

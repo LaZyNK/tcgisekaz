@@ -298,6 +298,9 @@ ids 106-170 (166-170 are secret duos). Deploy the function first (it must accept
 the migration on, the Isekaz booster can deal Chibi cards, which a site without `E5` in `EDITIONS` does not display.
 The cards have no image until the upload script has run for them; the browser draws their emoji and gradient meanwhile.
 
+`migrations/20261228000000_chibi_duos.sql` adds three more secret duos to it (171-173). Deploy the function first: it shares the
+weight of the secret cards of `E5` between 10 cards instead of 7, so the odds of a secret stay the same.
+
 Rolling out the card images (in this order, so that nobody sees a broken image):
 
 1. Apply `migrations/20261129000200_card_images.sql` (tables, buckets, a random file name for every card).

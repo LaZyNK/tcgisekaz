@@ -54,7 +54,7 @@ Deno.test("the Chibi booster has the same odds of a secret card as the other cla
     return weight(pool.filter((c) => c.rarity === "SEC")) / weight(pool);
   };
   const origins = edition("E1", { C: 12, UC: 9, R: 5, UR: 3, SEC: 1 });
-  const chibi = edition("E5", { C: 24, UC: 18, R: 10, UR: 6, SEC: 7 });
+  const chibi = edition("E5", { C: 24, UC: 18, R: 10, UR: 6, SEC: 10 });
   const rare = (pool: Card[]) => pool.filter((c) => ["R", "UR", "SEC"].includes(c.rarity));
   assertAlmostEquals(share(chibi), share(origins), 1e-12);
   assertAlmostEquals(share(rare(chibi)), share(rare(origins)), 1e-12);

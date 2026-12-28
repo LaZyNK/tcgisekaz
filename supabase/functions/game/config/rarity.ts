@@ -18,11 +18,11 @@ export const RARITY_RULES: Record<Rarity, RarityRules> = {
   SEC: { dropWeight: 1, recycleValue: 200, gradingCost: 250, marketPrice: 400, discoveryCoins: 150, discoveryGems: 15 },
 };
 
-// Weights are per card, so an edition with more cards of a rarity deals that rarity more often. The Chibi edition has 7
-// secret cards (5 are duos) for 58 others, where E1-E3 have 1 for 29: they share the weight of 2, so that every classic
+// Weights are per card, so an edition with more cards of a rarity deals that rarity more often. The Chibi edition has 10
+// secret cards (8 are duos) for 58 others, where E1-E3 have 1 for 29: they share the weight of 2, so that every classic
 // booster has the same odds of a secret. Keep in step with `weights` of `EDITIONS` in cards.js.
 export const EDITION_DROP_WEIGHTS: Partial<Record<string, Partial<Record<Rarity, number>>>> = {
-  E5: { SEC: 2 / 7 },
+  E5: { SEC: 2 / 10 },
 };
 
 // Rarities an extra "rare slot" can roll
