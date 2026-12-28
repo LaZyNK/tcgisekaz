@@ -1430,8 +1430,17 @@ button:disabled.soc-btn { opacity: .45; cursor: not-allowed; }
 .draw-text small { color: #d6d0d2; font-size: .9rem; }
 .draw-bar { height: 8px; margin-bottom: .3rem; border-radius: 4px; background: rgba(0, 0, 0, .5); overflow: hidden; }
 .draw-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--crimson), #ffb454); }
+.draw-pack { height: 150px; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .8)); }
+.ban-odds { display: flex; flex-wrap: wrap; gap: .3rem .9rem; margin: 0 0 .7rem; padding: 0; list-style: none; font-size: .92rem; font-weight: 600; }
+.offer .ban-odds { justify-content: center; }
+.rar-tag { color: var(--rar, #cbd5e1); font-weight: 700; }
+.rar-tag[data-rarity="UC"] { --rar: #4ade80; } .rar-tag[data-rarity="R"] { --rar: #38bdf8; } .rar-tag[data-rarity="UR"] { --rar: #c084fc; } .rar-tag[data-rarity="SEC"] { --rar: #facc15; }
+.draw-slot { position: relative; --rar: #cbd5e1; }
+.draw-slot[data-rarity="UC"] { --rar: #4ade80; } .draw-slot[data-rarity="R"] { --rar: #38bdf8; } .draw-slot[data-rarity="UR"] { --rar: #c084fc; } .draw-slot[data-rarity="SEC"] { --rar: #facc15; }
+.draw-slot .draw-banner { border-color: var(--rar); box-shadow: 0 0 40px color-mix(in srgb, var(--rar) 50%, transparent); }
+.draw-win .draw-rar { margin: -0.8rem 0 1.2rem; animation: drawFade .4s .8s backwards; }
 .draw-win { max-width: 760px; }
-.draw-win h2 { margin: .8rem 0 1.2rem; animation: drawFade .4s .75s backwards; }
+.draw-slot ~ h2 { margin: .8rem 0 1.2rem; animation: drawFade .4s .75s backwards; }
 .draw-new { color: #ffd98a; font-weight: 700; margin-bottom: .8rem; }
 .draw-banner { height: clamp(110px, 22vw, 170px); border: 2px solid #ffd98a; border-radius: 10px; box-shadow: 0 0 40px rgba(255, 180, 84, .45); animation: drawOpen .8s cubic-bezier(.2, .8, .25, 1); }
 .draw-win .modal-actions { animation: drawFade .4s .85s backwards; }
@@ -1495,8 +1504,8 @@ body[data-back=gold] :is(.flip-back, .d-deckback, .dc-back) { filter: sepia(1) s
 /* Ouverture groupée : la fenêtre défile quand il y a beaucoup de cartes, et se ferme toujours */
 #pack-modal { overflow-y: auto; align-items: flex-start; -webkit-overflow-scrolling: touch; }
 #pack-modal .modal-content { margin: auto; padding: 1rem 0 2rem; }
-#pack-modal .modal-x { position: fixed; top: 14px; right: 18px; z-index: 5; width: 42px; height: 42px; border-radius: 50%; border: 1.5px solid var(--gold-line); background: rgba(10,6,8,.9); color: var(--gold-hi); font-size: 1.2rem; cursor: pointer; }
-#pack-modal .modal-x:hover { border-color: var(--gold-hi); box-shadow: 0 0 14px rgba(214,48,56,.4); }
+#pack-modal .modal-x, #draw-modal .modal-x { position: fixed; top: 14px; right: 18px; z-index: 5; width: 42px; height: 42px; border-radius: 50%; border: 1.5px solid var(--gold-line); background: rgba(10,6,8,.9); color: var(--gold-hi); font-size: 1.2rem; cursor: pointer; }
+#pack-modal .modal-x:hover, #draw-modal .modal-x:hover { border-color: var(--gold-hi); box-shadow: 0 0 14px rgba(214,48,56,.4); }
 
 /* Zoom sur une carte (marché, échanges, profils) */
 .zoomable { cursor: zoom-in; }

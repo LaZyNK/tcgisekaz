@@ -10,7 +10,10 @@ import { DAILY_QUESTS, dailyQuestsFor, pickQuests, weeklyQuestsFor } from "../do
 import { duplicateSlabs, newSlabUid, slabRecycleValue } from "../domain/slabs.ts";
 import type { Card, CardCatalog, Slab } from "../domain/types.ts";
 import { GRADES } from "../config/grading.ts";
+import { BANNER_RARITY_WEIGHTS } from "../config/rarity.ts";
+import { RARITIES } from "../domain/enums.ts";
 import { monthStart, parisDay, weekStart } from "../utils/dates.ts";
+import { pickWeighted } from "../utils/random.ts";
 import { clampInt, toInt } from "../utils/validation.ts";
 
 const card = (id: string, rarity: Card["rarity"], edition = "E1", handmade = false): Card => ({ id, name: "Card " + id, rarity, edition, series: null, handmade });
@@ -141,4 +144,15 @@ Deno.test("dates follow Paris time and period starts line up", () => {
 Deno.test("input helpers never trust the browser", () => {
   assertEquals([toInt("12.9"), toInt("x"), toInt(undefined, 5), toInt(null)], [12, 0, 5, 0]);
   assertEquals([clampInt(50, 1, 10), clampInt(-3, 1, 10), clampInt("abc", 1, 10, 4), clampInt(0, 1, 10, 1)], [10, 1, 4, 1]);
+});
+
+Deno.test("banner booster: the rarities come out at the chances shown on the site", () => {
+  const draws = 40_000;
+  const count: Record<string, number> = { C: 0, UC: 0, R: 0, UR: 0, SEC: 0 };
+  for (let i = 0; i < draws; i++) count[pickWeighted(RARITIES, (r) => BANNER_RARITY_WEIGHTS[r])]++;
+  for (const r of RARITIES) {
+    const share = 100 * count[r] / draws;
+    assert(Math.abs(share - BANNER_RARITY_WEIGHTS[r]) < 1.5, `${r}: ${share}`);
+  }
+  for (let i = 0; i < 50; i++) assertEquals(pickWeighted(["SEC"] as const, (r) => BANNER_RARITY_WEIGHTS[r]), "SEC");
 });

@@ -25,5 +25,9 @@ export const EDITION_DROP_WEIGHTS: Partial<Record<string, Partial<Record<Rarity,
   E5: { SEC: 2 / 10 },
 };
 
+// Chances (%) of each rarity in a banner booster. Unlike cards, the rarity is drawn first and the banner next, so the
+// number of banners of a rarity does not matter. Shown on the site: keep in step with BANNER_ODDS in social.js.
+export const BANNER_RARITY_WEIGHTS: Record<Rarity, number> = { C: 55, UC: 28, R: 12, UR: 4, SEC: 1 };
+
 // Rarities an extra "rare slot" can roll
 export const RARE_SLOT_RARITIES: readonly Rarity[] = ["R", "UR", "SEC"];

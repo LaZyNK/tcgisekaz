@@ -393,11 +393,83 @@ function playRareEffect(slot, rarity) {
   }
 
   if (rarity === "SEC") {
-    const content = document.querySelector("#pack-modal .modal-content");
+    const content = slot.closest(".modal-content");
     content.classList.remove("shake");
     void content.offsetWidth; // relance l'animation
     content.classList.add("shake");
   }
+}
+
+// Affiche dans `stage` une copie du sachet `src` à déchirer en suivant la ligne pointillée, puis appelle `onOpen`
+const TEAR_HINT = "Trace la ligne pointillée de gauche à droite avec ta souris ou ton doigt.";
+function tearPack(stage, src, onOpen) {
+  const TOP = 14; // position de la ligne de coupe (% de la hauteur)
+  const clone = cls => {
+    const c = src.cloneNode(true);
+    c.removeAttribute("id");
+    c.className = `${src.className} tear-clone ${cls}`;
+    c.style.cssText = src.style.cssText;
+    c.querySelectorAll(".booster-counter").forEach(n => n.remove());
+    return c.outerHTML;
+  };
+  stage.innerHTML = `
+    <div class="tear-stage">
+      <div class="tear-pack" tabindex="0" role="button" aria-label="Déchirer le booster (Entrée pour ouvrir)" style="--top:${TOP}%">
+        ${clone("tear-bottom")}
+        <div class="tear-glow"></div>
+        <div class="tear-topwrap">${clone("tear-attached")}${clone("tear-torn")}</div>
+        <div class="tear-line"></div>
+        <div class="tear-dot">✂</div>
+      </div>
+      <button class="btn-secondary" id="btn-skip-tear">OUVRIR DIRECTEMENT</button>
+    </div>`;
+  const pack = stage.querySelector(".tear-pack");
+  const attached = pack.querySelector(".tear-attached");
+  const torn = pack.querySelector(".tear-torn");
+  const glow = pack.querySelector(".tear-glow");
+  const dot = pack.querySelector(".tear-dot");
+  let progress = 0, dragging = false, finished = false;
+
+  const paint = () => {
+    const x = (progress * 100).toFixed(1);
+    attached.style.clipPath = `inset(0 0 ${100 - TOP}% ${x}%)`;
+    torn.style.clipPath = `inset(0 ${100 - x}% ${100 - TOP}% 0)`;
+    torn.style.transformOrigin = `${x}% ${TOP}%`;
+    glow.style.width = `${x}%`;
+    dot.style.left = `${x}%`;
+    pack.classList.toggle("started", progress > 0.02);
+  };
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    progress = 1; paint();
+    pack.classList.add("done");
+    setTimeout(onOpen, 850);
+  };
+  const move = e => {
+    const r = pack.getBoundingClientRect();
+    const fx = (e.clientX - r.left) / r.width;
+    const fy = (e.clientY - r.top) / r.height;
+    // Il faut rester près de la ligne de coupe et ne pas « sauter » trop loin
+    if (Math.abs(fy - TOP / 100) < 0.16 && fx <= progress + 0.3) {
+      if (fx > progress) { progress = Math.min(1, fx); paint(); }
+      if (progress >= 0.96) finish();
+    }
+  };
+  pack.addEventListener("pointerdown", e => {
+    if (finished) return;
+    dragging = true;
+    try { pack.setPointerCapture(e.pointerId); } catch (_) {}
+    move(e);
+    e.preventDefault();
+  });
+  pack.addEventListener("pointermove", e => { if (dragging && !finished) move(e); });
+  const stop = () => { dragging = false; };
+  pack.addEventListener("pointerup", stop);
+  pack.addEventListener("pointercancel", stop);
+  pack.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); finish(); } });
+  stage.querySelector("#btn-skip-tear").addEventListener("click", finish);
+  paint();
 }
 
 let isOpeningPack = false;
@@ -627,76 +699,9 @@ async function openPack(count = 1, autoBuy = false) {
 
   /* ---------- Phase 1 : déchirer le haut du booster en traçant la ligne pointillée ---------- */
   const startTear = () => {
-    const src = document.getElementById("booster-pack");
-    const TOP = 14; // position de la ligne de coupe (% de la hauteur)
-    const clone = cls => {
-      const c = src.cloneNode(true);
-      c.removeAttribute("id");
-      c.className = `${src.className} tear-clone ${cls}`;
-      c.style.cssText = src.style.cssText;
-      c.querySelectorAll(".booster-counter").forEach(n => n.remove());
-      return c.outerHTML;
-    };
     title.textContent = packTitle("DÉCHIRE LE BOOSTER");
-    hint.textContent = "Trace la ligne pointillée de gauche à droite avec ta souris ou ton doigt.";
-    stage.innerHTML = `
-      <div class="tear-stage">
-        <div class="tear-pack" tabindex="0" role="button" aria-label="Déchirer le booster (Entrée pour ouvrir)" style="--top:${TOP}%">
-          ${clone("tear-bottom")}
-          <div class="tear-glow"></div>
-          <div class="tear-topwrap">${clone("tear-attached")}${clone("tear-torn")}</div>
-          <div class="tear-line"></div>
-          <div class="tear-dot">✂</div>
-        </div>
-        <button class="btn-secondary" id="btn-skip-tear">OUVRIR DIRECTEMENT</button>
-      </div>`;
-    const pack = stage.querySelector(".tear-pack");
-    const attached = pack.querySelector(".tear-attached");
-    const torn = pack.querySelector(".tear-torn");
-    const glow = pack.querySelector(".tear-glow");
-    const dot = pack.querySelector(".tear-dot");
-    let progress = 0, dragging = false, finished = false;
-
-    const paint = () => {
-      const x = (progress * 100).toFixed(1);
-      attached.style.clipPath = `inset(0 0 ${100 - TOP}% ${x}%)`;
-      torn.style.clipPath = `inset(0 ${100 - x}% ${100 - TOP}% 0)`;
-      torn.style.transformOrigin = `${x}% ${TOP}%`;
-      glow.style.width = `${x}%`;
-      dot.style.left = `${x}%`;
-      pack.classList.toggle("started", progress > 0.02);
-    };
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      progress = 1; paint();
-      pack.classList.add("done");
-      setTimeout(startSequence, 850);
-    };
-    const move = e => {
-      const r = pack.getBoundingClientRect();
-      const fx = (e.clientX - r.left) / r.width;
-      const fy = (e.clientY - r.top) / r.height;
-      // Il faut rester près de la ligne de coupe et ne pas « sauter » trop loin
-      if (Math.abs(fy - TOP / 100) < 0.16 && fx <= progress + 0.3) {
-        if (fx > progress) { progress = Math.min(1, fx); paint(); }
-        if (progress >= 0.96) finish();
-      }
-    };
-    pack.addEventListener("pointerdown", e => {
-      if (finished) return;
-      dragging = true;
-      try { pack.setPointerCapture(e.pointerId); } catch (_) {}
-      move(e);
-      e.preventDefault();
-    });
-    pack.addEventListener("pointermove", e => { if (dragging && !finished) move(e); });
-    const stop = () => { dragging = false; };
-    pack.addEventListener("pointerup", stop);
-    pack.addEventListener("pointercancel", stop);
-    pack.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); finish(); } });
-    stage.querySelector("#btn-skip-tear").addEventListener("click", finish);
-    paint();
+    hint.textContent = TEAR_HINT;
+    tearPack(stage, document.getElementById("booster-pack"), startSequence);
   };
 
   modal.classList.remove("hidden");

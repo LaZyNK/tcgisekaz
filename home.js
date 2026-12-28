@@ -59,6 +59,7 @@ function renderShop() {
         <button class="btn-primary" data-pack="E4">Voir et ouvrir 💎 ${ISEKAZ_COST}</button>
         <small>Payé à l'ouverture</small>
       </article>
+      ${bannerOfferHTML()}
       <article class="offer">
         <div class="offer-packs"><span class="timer-clock big" data-timer>${formatDuration(Math.max(0, state.nextFreePackAt - nowMs()))}</span></div>
         <h2>Booster immédiat</h2><p>N'attends pas le booster gratuit : reçois-le tout de suite. Le minuteur repart à zéro.</p>

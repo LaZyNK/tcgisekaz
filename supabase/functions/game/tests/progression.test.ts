@@ -125,25 +125,25 @@ dbTest("discord bonuses are paid once per account", async () => {
   assertEquals([server.ok, server.state.serverBonus], [false, false]);
 });
 
-dbTest("banner draw: costs coins, never gives a duplicate, shows its card, and is not for sale", async () => {
-  await sql`insert into cards (id, name, rarity, edition) values ('901', 'Draw One', 'C', 'E1'), ('902', 'Draw Two', 'C', 'E1') on conflict do nothing`;
+dbTest("banner booster: costs coins, never gives a duplicate, shows its card, and is not for sale", async () => {
+  await sql`insert into cards (id, name, rarity, edition) values ('901', 'Draw One', 'C', 'E1'), ('902', 'Draw Two', 'SEC', 'E1') on conflict do nothing`;
   await sql`update card_images set uploaded_at = now() where card_id in ('901', '902')`;
   await sql`insert into cosmetics (id, slot, origin) values ('banner:a901', 'banner', 'draw'), ('banner:a902', 'banner', 'draw') on conflict do nothing`;
   const p = await newPlayer("Draw");
   const [{ total }] = await sql<{ total: number }[]>`select count(*)::int as total from cosmetics where origin = 'draw'`;
   assertEquals((await act(p, "buy_cosmetic", { id: "banner:a901" })).error, "bad_request");
   assertEquals((await act(p, "equip", { slot: "banner", id: "banner:a901" })).error, "not_owned");
-  await setWallet(p.id, { coins: 99 });
+  await setWallet(p.id, { coins: 149 });
   assertEquals((await act(p, "draw_banner")).error, "no_coins");
-  assertEquals((await wallet(p.id)).coins, 99);
+  assertEquals((await wallet(p.id)).coins, 149);
 
-  await setWallet(p.id, { coins: total * 100 + 100 });
+  await setWallet(p.id, { coins: total * 150 + 100 });
   const won = new Set<string>();
   for (let n = 1; n <= total; n++) {
     const r = await act(p, "draw_banner");
     assert(r.ok, r.message);
     won.add(r.result.id);
-    assertEquals([won.size, r.result.left, r.state.coins], [n, total - n, (total - n) * 100 + 100]);
+    assertEquals([won.size, r.result.left, r.state.coins], [n, total - n, (total - n) * 150 + 100]);
     assert(r.state.cosmetics.owned[r.result.id]);
   }
   assertEquals((await act(p, "draw_banner")).error, "already");

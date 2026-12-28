@@ -1,5 +1,5 @@
 import type { Db } from "../core/db.ts";
-import type { CosmeticOrigin, CosmeticSlot } from "../domain/enums.ts";
+import type { CosmeticOrigin, CosmeticSlot, Rarity } from "../domain/enums.ts";
 
 export interface Cosmetic {
   id: string;
@@ -60,13 +60,13 @@ export async function ownsCosmetic(db: Db, playerId: string, cosmeticId: string)
   return !!row;
 }
 
-/** The banners of the draw that the player does not own yet. */
-export async function drawableBanners(db: Db, playerId: string): Promise<string[]> {
-  const rows = await db<{ id: string }[]>`
-    select id from cosmetics c where slot = 'banner' and origin = 'draw'
+/** The banners of the boosters that the player does not own yet, with the rarity of the card each one shows. */
+export async function drawableBanners(db: Db, playerId: string): Promise<{ id: string; rarity: Rarity }[]> {
+  return await db<{ id: string; rarity: Rarity }[]>`
+    select c.id, k.rarity from cosmetics c join cards k on c.id = 'banner:a' || k.id
+    where c.slot = 'banner' and c.origin = 'draw'
       and not exists (select 1 from player_cosmetics pc where pc.player_id = ${playerId} and pc.cosmetic_id = c.id)
-    order by id`;
-  return rows.map((r) => r.id);
+    order by c.id`;
 }
 
 /** False when the player already owned it. */

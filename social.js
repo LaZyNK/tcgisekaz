@@ -32,15 +32,27 @@ const REWARD_TITLES = {
 const SLOT_NAMES = { frame: "Cadres", cardback: "Dos de carte", banner: "Bannières", title: "Titres" };
 // Bannière « a101 » = illustration de la carte 101 (le serveur la fournit si elle est visible pour ce joueur)
 // Hauteur du sujet dans chaque illustration (en %) : le bandeau n'en montre qu'une tranche, qui doit contenir le visage
-const DRAW_FOCUS = {   // les communes, gagnées au tirage
-  "001": 31, "002": 37, "003": 25, "004": 43, "013": 43, "014": 27, "015": 42, "016": 47, "017": 45, "018": 36, "019": 38, "020": 35,
-  "031": 48, "032": 45, "033": 45, "034": 42, "035": 52, "036": 38, "037": 55, "038": 46, "039": 30, "040": 45, "041": 47, "042": 48,
+const DRAW_FOCUS = {   // celles du booster de bannières (toutes les cartes sauf celles vendues en diamants)
+  "001": 31, "002": 37, "003": 25, "004": 43, "005": 16, "006": 30, "007": 24, "008": 21, "009": 20, "010": 17, "011": 27, "012": 31,
+  "013": 43, "014": 27, "015": 42, "016": 47, "017": 45, "018": 36, "019": 38, "020": 35, "021": 20, "022": 25, "023": 20, "024": 21,
+  "025": 16, "026": 24, "027": 40, "028": 30, "029": 22, "030": 35, "031": 48, "032": 45, "033": 45, "034": 42, "035": 52, "036": 38,
+  "037": 55, "038": 46, "039": 30, "040": 45, "041": 47, "042": 48, "043": 18, "044": 24, "045": 39, "046": 27, "047": 21, "048": 32,
+  "049": 33, "050": 46, "051": 26, "052": 37, "053": 22, "054": 38, "055": 42, "056": 50, "057": 33, "058": 38, "059": 20, "060": 33,
   "061": 33, "062": 50, "063": 36, "064": 55, "065": 45, "066": 40, "067": 38, "068": 35, "069": 43, "070": 50, "071": 42, "072": 28,
-  "106": 42, "107": 55, "108": 38, "109": 50, "110": 48, "111": 45, "112": 56, "113": 57, "114": 47, "115": 52, "116": 50, "117": 45,
-  "118": 35, "119": 50, "120": 42, "121": 42, "122": 45, "123": 48, "124": 52, "125": 46, "126": 45, "127": 40, "128": 47, "129": 50,
+  "073": 28, "074": 30, "075": 22, "076": 23, "077": 42, "078": 34, "079": 23, "080": 20, "081": 45, "082": 12, "083": 21, "084": 22,
+  "085": 23, "086": 36, "087": 32, "088": 31, "089": 22, "090": 22, "093": 28, "094": 23, "095": 28, "096": 43, "097": 24, "098": 27,
+  "099": 36, "106": 42, "107": 55, "108": 38, "109": 50, "110": 48, "111": 45, "112": 56, "113": 57, "114": 47, "115": 52, "116": 50,
+  "117": 45, "118": 35, "119": 50, "120": 42, "121": 42, "122": 45, "123": 48, "124": 52, "125": 46, "126": 45, "127": 40, "128": 47,
+  "129": 50, "130": 38, "131": 38, "132": 36, "133": 40, "134": 45, "135": 39, "136": 44, "137": 39, "138": 42, "139": 39, "140": 41,
+  "141": 47, "142": 33, "143": 43, "144": 45, "145": 46, "146": 41, "147": 41, "148": 41, "149": 39, "150": 35, "151": 39, "152": 48,
+  "153": 51, "154": 34, "155": 42, "156": 52, "157": 37, "158": 33, "159": 41, "160": 50, "161": 42, "162": 46, "163": 30, "164": 46,
+  "165": 42, "166": 20, "167": 48, "168": 53, "169": 49, "170": 20, "171": 37, "172": 33, "173": 46,
 };
 const BANNER_FOCUS = { "091": 25, "092": 50, "100": 54, "101": 42, "102": 6, "103": 15, "104": 28, "105": 20, ...DRAW_FOCUS };
-const BANNER_DRAW_COST = 100;   // le serveur revérifie le prix
+const BANNER_DRAW_COST = 150;   // le serveur revérifie le prix
+const BANNER_ODDS = { C: 55, UC: 28, R: 12, UR: 4, SEC: 1 };   // en %, comme BANNER_RARITY_WEIGHTS côté serveur
+const BANNER_PACK = "assets/boosters/bannieres.webp";
+const bannerRarity = k => (CARD_BY_ID[k.slice(-3)] || { rarity: "C" }).rarity;
 const drawnBanners = owned => Object.keys(DRAW_FOCUS).sort().map(id => "banner:a" + id).filter(k => owned[k]);
 const bannerName = k => (CARD_BY_ID[k.slice(-3)] || { name: "Illustration " + k.slice(-3) }).name;
 const bannerStyle = key => {
@@ -262,7 +274,7 @@ function shopHTML(cos) {
   const equipped = (slot, k) => (cos.equipped || {})[slot] === k;
   const section = slot => {
     let items = COSM[slot].map(([k, label, price]) => ({ k, label, price }));
-    if (slot === "banner") drawnBanners(cos.owned).forEach(k => items.push({ k, label: bannerName(k), price: 0 }));
+    if (slot === "banner") drawnBanners(cos.owned).forEach(k => items.push({ k, label: bannerName(k), price: 0, rarity: bannerRarity(k) }));
     if (slot === "title") {
       items = items.concat(Object.entries(REWARD_TITLES).map(([k, label]) => ({ k, label, price: 0, reward: true })));
       Object.entries(cos.labels || {}).forEach(([k, label]) => items.push({ k, label, price: 0, reward: true }));
@@ -278,57 +290,106 @@ function shopHTML(cos) {
       else if (have) btn = `<button class="btn-primary soc-btn" data-equip="${slot}" data-id="${it.k}">Équiper</button>`;
       else if (it.reward) btn = `<span class="soc-muted">🏆 Gagné via un succès / le classement</span>`;
       else btn = `<button class="btn-secondary soc-btn" data-buy="${it.k}">💎 ${it.price}</button>`;
-      return `<div class="shop-item ${eq ? "is-eq" : ""}">${preview}<strong>${esc(it.label)}</strong>${btn}</div>`;
+      return `<div class="shop-item ${eq ? "is-eq" : ""}">${preview}<strong>${esc(it.label)}</strong>${it.rarity ? rarityTag(it.rarity) : ""}${btn}</div>`;
     }).join("");
     return `<h3 class="soc-h">${SLOT_NAMES[slot]}</h3><div class="shop-grid">${cells}</div>`;
   };
-  return `<p class="soc-muted">Les cosmétiques s'achètent avec des 💎, sauf le tirage de bannières qui se paie en 🪙. Le cadre est visible sur tes cartes, ton avatar et le classement ; le dos de carte à l'ouverture des boosters et en duel.</p>
+  return `<p class="soc-muted">Les cosmétiques s'achètent avec des 💎, sauf le booster de bannières qui se paie en 🪙. Le cadre est visible sur tes cartes, ton avatar et le classement ; le dos de carte à l'ouverture des boosters et en duel.</p>
     ${drawHTML(cos)}${["frame", "cardback", "banner", "title"].map(section).join("")}`;
 }
 
-/* ---------- Tirage de bannières : une commune au hasard parmi celles qu'on n'a pas encore ---------- */
+/* ---------- Booster de bannières : une bannière au hasard parmi celles qu'on n'a pas encore ---------- */
+const rarityTag = r => `<span class="rar-tag" data-rarity="${r}">${RARITY_CONFIG[r].label}</span>`;
+// Chances du prochain booster : une rareté terminée laisse sa part aux autres (comme le fait le serveur)
+function bannerOdds(owned) {
+  const missing = {};
+  Object.keys(DRAW_FOCUS).forEach(id => { if (!owned["banner:a" + id]) { const r = bannerRarity(id); missing[r] = (missing[r] || 0) + 1; } });
+  const total = Object.keys(missing).reduce((sum, r) => sum + BANNER_ODDS[r], 0);
+  return Object.keys(BANNER_ODDS).map(r => ({ r, left: missing[r] || 0, pct: missing[r] ? 100 * BANNER_ODDS[r] / total : 0 }));
+}
+const bannerOddsHTML = owned => `<ul class="ban-odds" aria-label="Chances par rareté">${bannerOdds(owned).map(o =>
+  `<li>${rarityTag(o.r)} ${o.left ? String(Math.round(o.pct * 10) / 10).replace(".", ",") + " %" : "complet"}</li>`).join("")}</ul>`;
+const bannerProgress = owned => ({ mine: drawnBanners(owned).length, total: Object.keys(DRAW_FOCUS).length });
+const bannerButton = owned => { const p = bannerProgress(owned); return p.mine >= p.total ? `<strong class="draw-done">Collection complète !</strong>` : `<button class="btn-primary" data-draw>Ouvrir 🪙 ${BANNER_DRAW_COST}</button>`; };
 function drawHTML(cos) {
-  const mine = drawnBanners(cos.owned), total = Object.keys(DRAW_FOCUS).length, done = mine.length >= total;
-  return `<div class="draw-box">
-      <div class="draw-text"><h3>Tirage de bannières</h3>
-        <p>Gagne au hasard la bannière d'une carte commune. Jamais de doublon : chaque tirage t'en donne une nouvelle.</p>
-        <div class="draw-bar" role="img" aria-label="${mine.length} bannières sur ${total}"><i style="width:${100 * mine.length / total}%"></i></div><small>${mine.length} / ${total} bannières</small></div>
-      ${done ? `<strong class="draw-done">Collection complète !</strong>` : `<button class="btn-primary" data-draw>Tirer · 🪙 ${BANNER_DRAW_COST}</button>`}
+  const { mine, total } = bannerProgress(cos.owned);
+  return `<div class="draw-box"><img class="draw-pack" src="${BANNER_PACK}" alt="">
+      <div class="draw-text"><h3>Booster de bannières</h3>
+        <p>1 bannière au hasard, de commune à secrète. Jamais de doublon : chaque booster t'en donne une nouvelle.</p>
+        ${bannerOddsHTML(cos.owned)}
+        <div class="draw-bar" role="img" aria-label="${mine} bannières sur ${total}"><i style="width:${100 * mine / total}%"></i></div><small>${mine} / ${total} bannières</small></div>
+      ${bannerButton(cos.owned)}
     </div>`;
+}
+// Même booster, dans Boutique > Boosters
+function bannerOfferHTML() {
+  const owned = (state.cosmetics && state.cosmetics.owned) || {}, { mine, total } = bannerProgress(owned);
+  return `<article class="offer">
+        <div class="offer-packs"><img style="--i:0" src="${BANNER_PACK}" alt=""></div>
+        <h2>Booster de bannières</h2><p>1 bannière pour ton profil, de commune à secrète. Jamais de doublon.</p>
+        ${bannerOddsHTML(owned)}
+        ${bannerButton(owned)}
+        <small>${mine} / ${total} bannières</small>
+      </article>`;
 }
 let drawBusy = false;
 async function drawBanner() {
   if (drawBusy || needLogin()) return;
-  if (state.coins < BANNER_DRAW_COST) { showToast(`🪙 Il te faut ${BANNER_DRAW_COST} pièces pour un tirage.`); return; }
+  if (state.coins < BANNER_DRAW_COST) { showToast(`🪙 Il te faut ${BANNER_DRAW_COST} pièces pour un booster de bannières.`); return; }
   drawBusy = true;
   const r = await api("draw_banner");
   drawBusy = false;
-  if (!r.ok) return;
-  renderCosmetics();
-  showDrawnBanner(r.result.id, r.result.left);
+  if (r.ok) openBannerPack(r.result.id, r.result.left);
 }
-function showDrawnBanner(id, left) {
+let pendingBanner = null;   // bannière gagnée mais pas encore dévoilée (sachet fermé avant la fin)
+function openBannerPack(id, left) {
   closeDrawnBanner();
-  const key = id.split(":")[1], box = document.createElement("div");
-  box.id = "draw-modal"; box.className = "modal"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", "Bannière gagnée");
-  box.innerHTML = `<div class="modal-content draw-win"><p class="draw-new">Nouvelle bannière</p>
-      <div class="draw-banner ${bannerClass(key)}" style="${bannerStyle(key)}"></div><h2>${esc(bannerName(id))}</h2>
-      <div class="modal-actions"><button class="btn-primary" data-draw-equip="${id}">Équiper</button>
-        ${left > 0 ? `<button class="btn-secondary" data-draw>Encore · 🪙 ${BANNER_DRAW_COST}</button>` : ""}<button class="btn-secondary" data-draw-close>Fermer</button></div></div>`;
+  pendingBanner = id;
+  const card = CARD_BY_ID[id.slice(-3)], image = card && cardImage(card);
+  if (image) new Image().src = image;
+  const box = document.createElement("div"), pack = document.createElement("div");
+  box.id = "draw-modal"; box.className = "modal"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", "Booster de bannières");
+  box.innerHTML = `<button class="modal-x" data-draw-close aria-label="Fermer">✕</button><div class="modal-content draw-win"><h2>DÉCHIRE LE BOOSTER</h2><p class="modal-hint">${TEAR_HINT}</p><div class="draw-stage"></div></div>`;
   box.addEventListener("click", async e => {
     const t = e.target.closest("button");
-    if (e.target === box || (t && t.hasAttribute("data-draw-close"))) return closeDrawnBanner();
-    if (t && t.hasAttribute("data-draw")) return drawBanner();
-    if (t && t.dataset.drawEquip) {
+    if (!t) return;
+    if (t.hasAttribute("data-draw-close")) return closeDrawnBanner();
+    if (t.hasAttribute("data-draw")) return drawBanner();
+    if (t.dataset.drawEquip) {
       const r = await api("equip", { slot: "banner", id: t.dataset.drawEquip });
-      if (r.ok) { closeDrawnBanner(); renderCosmetics(); showToast("✨ Équipé"); }
+      if (r.ok) { closeDrawnBanner(); showToast("✨ Équipé"); }
     }
   });
   document.body.appendChild(box);
+  pack.className = "booster-pack has-art"; pack.style.backgroundImage = `url('${BANNER_PACK}')`;
+  tearPack(box.querySelector(".draw-stage"), pack, () => { if (box.isConnected) showDrawnBanner(box, id, left); });
+  box.querySelector(".tear-pack").focus({ preventScroll: true });
+}
+function showDrawnBanner(box, id, left) {
+  const key = id.split(":")[1], rarity = bannerRarity(id);
+  pendingBanner = null;
+  refreshBannerViews();
+  box.querySelector(".modal-content").innerHTML = `<p class="draw-new">Nouvelle bannière</p>
+      <div class="draw-slot" data-rarity="${rarity}"><div class="draw-banner ${bannerClass(key)}" style="${bannerStyle(key)}"></div></div>
+      <h2>${esc(bannerName(id))}</h2><p class="draw-rar">${rarityTag(rarity)}</p>
+      <div class="modal-actions"><button class="btn-primary" data-draw-equip="${id}">Équiper</button>
+        ${left > 0 ? `<button class="btn-secondary" data-draw>Encore 🪙 ${BANNER_DRAW_COST}</button>` : ""}<button class="btn-secondary" data-draw-close>Fermer</button></div>`;
+  if (["R", "UR", "SEC"].includes(rarity)) playRareEffect(box.querySelector(".draw-slot"), rarity);
   box.querySelector("[data-draw-equip]").focus({ preventScroll: true });
 }
-function closeDrawnBanner() { const box = document.getElementById("draw-modal"); if (box) box.remove(); }
+function refreshBannerViews() {
+  if (currentRoute === "cosmetics") renderCosmetics();
+  else if (currentRoute === "shop") renderShop();
+}
+function closeDrawnBanner() {
+  const box = document.getElementById("draw-modal");
+  if (!box) return;
+  box.remove();
+  if (pendingBanner) { showToast(`🎏 Nouvelle bannière : ${bannerName(pendingBanner)}`); pendingBanner = null; }
+  refreshBannerViews();
+}
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawnBanner(); });
+document.getElementById("tab-shop").addEventListener("click", e => { if (e.target.closest("[data-draw]")) drawBanner(); });
 
 async function renderOtherProfile(root) {
   root.innerHTML = `<h1 class="section-title">PROFIL</h1><p class="placeholder-text">Chargement…</p>`;

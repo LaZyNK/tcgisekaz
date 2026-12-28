@@ -1,10 +1,11 @@
 import { BANNER_DRAW_COST_COINS } from "../config/economy.ts";
+import { BANNER_RARITY_WEIGHTS } from "../config/rarity.ts";
 import type { ActionHandler } from "../core/context.ts";
 import { fail } from "../core/errors.ts";
 import { bannerCardId } from "../domain/banners.ts";
 import { COSMETIC_SLOTS, type CosmeticSlot } from "../domain/enums.ts";
 import { drawableBanners, equipCosmetic, findCosmetic, grantCosmetic, ownsCosmetic, unequipSlot } from "../repositories/cosmetics.ts";
-import { pick } from "../utils/random.ts";
+import { pick, pickWeighted } from "../utils/random.ts";
 import { text } from "../utils/validation.ts";
 
 export const buyCosmetic: ActionHandler = async ({ db, player, body }) => {
@@ -18,12 +19,16 @@ export const buyCosmetic: ActionHandler = async ({ db, player, body }) => {
   return { id };
 };
 
-/** Wins one of the drawn banners the player does not have yet, all equally likely: a draw never gives a duplicate. */
+/**
+ * Opens a banner booster: one banner the player does not have yet, so never a duplicate. A rarity whose banners are all
+ * owned leaves the draw, and the others share its chances.
+ */
 export const drawBanner: ActionHandler = async ({ db, player, reveal }) => {
   const missing = await drawableBanners(db, player.id);
-  if (!missing.length) fail("already", "Tu as déjà toutes les bannières du tirage !");
-  if (player.coins < BANNER_DRAW_COST_COINS) fail("no_coins", `Il faut 🪙 ${BANNER_DRAW_COST_COINS} pour un tirage.`);
-  const id = pick(missing);
+  if (!missing.length) fail("already", "Tu as déjà toutes les bannières des boosters !");
+  if (player.coins < BANNER_DRAW_COST_COINS) fail("no_coins", `Il faut 🪙 ${BANNER_DRAW_COST_COINS} pour un booster de bannières.`);
+  const rarity = pickWeighted([...new Set(missing.map((b) => b.rarity))], (r) => BANNER_RARITY_WEIGHTS[r]);
+  const { id } = pick(missing.filter((b) => b.rarity === rarity));
   player.coins -= BANNER_DRAW_COST_COINS;
   await grantCosmetic(db, player.id, id);
   const card = bannerCardId(id.split(":")[1]);
