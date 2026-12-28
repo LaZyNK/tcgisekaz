@@ -69,8 +69,8 @@ function duelSide(name, pool, rng) {
 
 /* token : joueur qui peut attaquer pendant la manche ; active : joueur qui doit agir.
    combat : null, "declare" (attaquants en préparation), "block" (le défenseur choisit), "ready" (prêt à frapper). */
-function duelNew({ pools, names = ["Toi", "Ordinateur"], first = 0, rng = Math.random }) {
-  const g = { sides: [0, 1].map(i => duelSide(names[i], pools[i], rng)), rng, round: 0, token: 1 - first, active: first, passes: 0, attacked: false, combat: null, mulligan: true, winner: null, log: [] };
+function duelNew({ pools, names = ["Toi", "Ordinateur"], first = 0, rng = Math.random, levels = ["hard", "hard"] }) {
+  const g = { sides: [0, 1].map(i => duelSide(names[i], pools[i], rng)), rng, levels, round: 0, token: 1 - first, active: first, passes: 0, attacked: false, combat: null, mulligan: true, winner: null, log: [] };
   g.sides.forEach(s => { s.hand = s.deck.splice(0, DUEL.START_HAND); });
   return g;
 }
@@ -200,6 +200,7 @@ function duelCast(g, uid, targetUid = null) {
   s.mana -= c.cost - reserve;
   s.hand.splice(s.hand.indexOf(c), 1);
   duelLog(g, `${s.name} : ${c.name}${target ? ` sur ${target.name}` : ""}.`);
+  g.lastCast = { card: c, side: g.active, target: targetUid };   // pour l'animation
   if (c.key === "bolt") target.dmg += 3;
   if (c.key === "rage") { target.tAtk += 2; target.tDef += 2; }
   if (c.key === "heal") s.pv = Math.min(DUEL.PV, s.pv + 4);
@@ -322,19 +323,32 @@ function duelBury(g) {
 const duelWorth = u => duelAtk(u) + duelDef(u);
 const duelAiSwaps = (g, i) => g.sides[i].hand.filter(c => c.cost > 3).map(c => c.uid);
 
+/* Niveaux de l'ordinateur. idle : chance de passer au lieu d'agir ; squad : attaquants au maximum ; block : chance de bloquer chaque attaquant ;
+   smart : chance, à chaque choix, de jouer ses meilleures cartes et ses meilleurs échanges plutôt qu'au hasard ; hero : première manche où il invoque une héroïque */
+const DUEL_LEVELS = {
+  easy:   { name: "Facile",    idle: 0.22, squad: 2, block: 0.45, smart: 0,    hero: 7 },
+  medium: { name: "Moyen",     idle: 0.1,  squad: 2, block: 0.65, smart: 0.2,  hero: 5 },
+  hard:   { name: "Difficile", idle: 0,    squad: 3, block: 1,    smart: 1,    hero: 1 },
+};
+const duelLevel = g => DUEL_LEVELS[g.levels[g.active]];
+const duelAny = (g, list) => list[Math.floor(g.rng() * list.length)];
+
 function duelAiStep(g) {
   if (g.winner !== null) return "end";
   const i = g.active, s = g.sides[i], foe = g.sides[1 - i];
   if (g.combat === "block") return duelAiBlock(g, s, foe);
   if (g.combat === "ready") { g.lastStrike = duelStrike(g); return "strike"; }
 
-  const hero = s.heroes.filter(h => h.cost <= s.ph).sort((a, b) => b.cost - a.cost)[0];
+  const level = duelLevel(g);
+  if (level.idle && g.rng() < level.idle) { duelPass(g); return "pass"; }
+  const hero = g.round >= level.hero && s.heroes.filter(h => h.cost <= s.ph).sort((a, b) => b.cost - a.cost)[0];
   if (hero && duelSummon(g, hero.uid).ok) return "summon";
 
   const spell = key => s.hand.find(c => c.key === key && duelCanPlay(g, i, c));
   const bolt = spell("bolt"), victim = foe.bench.filter(u => duelDef(u) <= 3 && duelWorth(u) >= 4).sort((a, b) => duelWorth(b) - duelWorth(a))[0];
   if (bolt && victim && duelCast(g, bolt.uid, victim.uid).ok) return "cast";
-  const unit = s.hand.filter(c => c.kind === "unit" && duelCanPlay(g, i, c)).sort((a, b) => b.cost - a.cost)[0];
+  const units = s.hand.filter(c => c.kind === "unit" && duelCanPlay(g, i, c)).sort((a, b) => b.cost - a.cost);
+  const unit = g.rng() < level.smart ? units[0] : duelAny(g, units);
   if (unit && duelPlayUnit(g, unit.uid).ok) return "play";
   const heal = spell("heal");
   if (heal && s.pv <= DUEL.PV - 6 && duelCast(g, heal.uid).ok) return "cast";
@@ -347,6 +361,12 @@ function duelAiStep(g) {
 }
 
 function duelAiAttack(g, i, s, foe) {
+  const level = duelLevel(g);
+  if (g.rng() >= level.smart) {
+    const team = duelShuffle(s.bench.slice(), g.rng).slice(0, level.squad);
+    team.forEach((u, slot) => duelToField(g, u.uid, slot));
+    return team.length > 0 && duelAttack(g).ok;
+  }
   const sorted = s.bench.slice().sort((a, b) => duelAtk(b) - duelAtk(a));
   // Bloqueurs capables de détruire une carte sans perte : on accepte d'en croiser quelques-uns, de plus en plus au fil des manches
   const danger = u => foe.bench.filter(b => duelAtk(b) >= duelDef(u) && duelDef(b) > duelAtk(u)).length;
@@ -365,6 +385,12 @@ function duelAiAttack(g, i, s, foe) {
 }
 
 function duelAiBlock(g, s, foe) {
+  const level = duelLevel(g);
+  if (g.rng() >= level.smart) {
+    foe.field.forEach((u, slot) => { if (u && s.bench.length && g.rng() < level.block) duelToField(g, duelAny(g, s.bench).uid, slot); });
+    g.combat = "ready";
+    return "block";
+  }
   const attackers = foe.field.map((u, slot) => ({ u, slot })).filter(x => x.u).sort((a, b) => duelAtk(b.u) - duelAtk(a.u));
   const incoming = () => attackers.reduce((n, { u, slot }) => n + (s.field[slot] ? 0 : duelAtk(u)), 0);
   for (const { u, slot } of attackers) {

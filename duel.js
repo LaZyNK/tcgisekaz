@@ -10,13 +10,26 @@ const DUEL_MODES = [
 ];
 const DUEL_AI_DELAY = 900;
 
+const DUEL_LEVEL_KEY = "tcg_duel_level";
+let duelLevelId = "easy";  // niveau choisi pour le prochain entraînement, gardé sur cet appareil
+try { const saved = localStorage.getItem(DUEL_LEVEL_KEY); if (Object.hasOwn(DUEL_LEVELS, saved)) duelLevelId = saved; } catch (_) {}
+
 let duel = null;           // partie en cours (duel-engine.js)
-let duelPick = null;       // { zone: "bench" | "hand", uid } : carte choisie, en attente d'une cible
+/* Ce qui est choisi, en attente de la suite :
+   { zone: "bench" | "hand" | "field", uid } une carte, { zone: "lane", slot } un attaquant à bloquer ; arm : sacrifice à confirmer */
+let duelPick = null;
 let duelSwaps = [];        // cartes de la main de départ à échanger
 let duelHint = "";
 let duelLogOpen = false;
-let duelHits = [];         // cartes (uid) à faire trembler au prochain dessin
+let duelAnim = false;      // une animation joue : les clics attendent
 let duelTimer = null;
+
+const duelLevelName = () => DUEL_LEVELS[duel.levels[1]].name;
+function duelTrainingHTML() {
+  const going = duel && duel.winner === null;
+  return `<div class="level-pick" role="group" aria-label="Niveau de l'ordinateur">${Object.entries(DUEL_LEVELS).map(([id, l]) => `<button class="${id === duelLevelId ? "active" : ""}" aria-pressed="${id === duelLevelId}" data-level="${id}">${l.name}</button>`).join("")}</div>
+    <button class="btn-primary" data-duel="new">${going ? "Nouveau duel" : "Jouer"}</button>${going ? `<button class="btn-secondary" data-duel="resume">Reprendre (${duelLevelName()})</button>` : ""}`;
+}
 
 function renderPlay() {
   document.getElementById("tab-play").innerHTML = `
@@ -27,7 +40,7 @@ function renderPlay() {
         <svg class="ico" aria-hidden="true"><use href="#i-${m.icon}"/></svg>
         <h2>${m.name}</h2><p>${m.text}</p>
         ${m.open
-          ? `<button class="btn-primary" data-duel="${duel && duel.winner === null ? "resume" : "new"}">${duel && duel.winner === null ? "Reprendre" : "Jouer"}</button>`
+          ? duelTrainingHTML()
           : `<span class="mode-soon">Pas encore disponible</span>`}
       </article>`).join("")}</div>
     <div class="rules">
@@ -37,7 +50,7 @@ function renderPlay() {
         <li>Vous jouez une action chacun votre tour : poser une carte, lancer une magie, attaquer ou passer. Quand les deux passent, la manche se termine.</li>
         <li>Le jeton d'attaque change de camp à chaque manche. Seul celui qui l'a peut attaquer, une fois.</li></ul></section>
       <section><h3>Combat</h3><ul>
-        <li>L'attaquant envoie jusqu'à ${DUEL.FIELD} cartes de son banc. Le défenseur choisit qui bloque qui.</li>
+        <li>L'attaquant envoie jusqu'à ${DUEL.FIELD} cartes de son banc. Le défenseur choisit qui bloque qui : glisse ta carte face à un attaquant, ou touche l'une puis l'autre.</li>
         <li>Les cartes face à face frappent en même temps. Sans bloqueur, l'ATK touche les PV.</li>
         <li>La DEF est la vie de la carte. Les dégâts restent d'une manche à l'autre, et les survivantes retournent sur le banc.</li>
         <li>Sacrifier une carte du banc ajoute son ATK et sa DEF à une carte active, pour la manche.</li></ul></section>
@@ -64,8 +77,8 @@ function duelPools() {
 
 function duelStart() {
   clearTimeout(duelTimer);
-  duel = duelNew({ pools: duelPools(), first: Math.random() < 0.5 ? 0 : 1 });
-  duelPick = null; duelHits = []; duelSwaps = []; duelLogOpen = false;
+  duel = duelNew({ pools: duelPools(), first: Math.random() < 0.5 ? 0 : 1, levels: ["hard", duelLevelId] });
+  duelPick = null; duelAnim = false; duelSwaps = []; duelLogOpen = false;
   duelHint = "Ta main de départ : touche les cartes à échanger, puis valide.";
   goTab("duel");
   duelAiSchedule();
@@ -76,28 +89,58 @@ function duelTabShown(tab) {
   if (tab === "duel") { if (duel) drawDuel(); else goTab("play"); }
 }
 
-function duelAiSchedule() {
+function duelAiSchedule(wait = DUEL_AI_DELAY) {
   clearTimeout(duelTimer);
-  if (duel && !duel.mulligan && duel.active === 1 && duel.winner === null) duelTimer = setTimeout(duelAiPlay, DUEL_AI_DELAY);
+  if (duel && !duel.mulligan && !duelAnim && duel.active === 1 && duel.winner === null) duelTimer = setTimeout(duelAiPlay, wait);
 }
-function duelAiPlay() {
-  if (!duel || duel.mulligan || duel.active !== 1 || duel.winner !== null) return;
-  const round = duel.round, action = duelAiStep(duel);
+async function duelAiPlay() {
+  if (!duel || duelAnim || duel.mulligan || duel.active !== 1 || duel.winner !== null) return;
+  if (duel.combat === "ready") return duelFight();
+  const g = duel, round = g.round;
+  g.lastCast = null;
+  const action = duelAiStep(g);
   duelPick = null;
-  duelHits = action === "strike" ? duel.lastStrike.hits : [];
-  duelHint = action === "attack" ? "L'ordinateur attaque : place tes bloqueurs, puis valide."
+  if (!await duelShowCast(g)) return;
+  duelHint = action === "attack" ? "Choisis qui défend : glisse une carte de ton banc face à un attaquant, ou touche l'une puis l'autre."
     : action === "block" ? "L'ordinateur a choisi ses bloqueurs."
-    : action === "strike" ? duelStrikeText(duel.lastStrike)
-    : action === "pass" ? (duel.round > round ? duelRoundText() : "L'ordinateur passe. Passe aussi pour finir la manche.")
-    : duel.log[0].text;
+    : action === "pass" ? (g.round > round ? duelRoundText() : "L'ordinateur passe. Passe aussi pour finir la manche.")
+    : g.log[0].text;
   drawDuel();
-  duelAiSchedule();
+  if (action === "attack") duelBanner("L'ordinateur attaque !", "Choisis qui défend", "foe");
+  duelAiSchedule(g.round > round ? DUEL_AI_DELAY + 700 : DUEL_AI_DELAY);
+}
+
+// Montre la magie qui vient d'être lancée (g.lastCast). Renvoie false si la partie a changé entre-temps
+async function duelShowCast(g) {
+  if (g.lastCast && duelMotion()) {
+    duelAnim = true;
+    await duelSpellFx(g.lastCast);
+    if (duel !== g) return false;
+    duelAnim = false;
+  }
+  g.lastCast = null;
+  return true;
+}
+
+// Le combat est joué à l'écran, puis appliqué
+async function duelFight() {
+  const g = duel;
+  duelPick = null;
+  if (duelMotion()) {
+    duelAnim = true;
+    duelHint = "Combat !";
+    drawDuel();
+    await duelStrikeFx(g);
+    if (duel !== g) return;
+    duelAnim = false;
+  }
+  duelDo(duelStrike(g), null, duelStrikeText);
 }
 const duelRoundText = () => `Manche ${duel.round} : ${duel.token === 0 ? "tu as le jeton d'attaque." : "l'ordinateur a le jeton d'attaque."}`;
 const duelStrikeText = r => (r.direct ? `Combat terminé : ${r.direct} dégâts aux PV ${duel.token === 0 ? "adverses" : "de ton côté"}.` : "Combat terminé.");
 
 /* ---------- Dessin ---------- */
-function duelCardHTML(c, { zone, slot = null, cls = "" }) {
+function duelCardHTML(c, { zone, slot = null, cls = "", doomed = false }) {
   const card = c.cardId && CARD_BY_ID[c.cardId];
   const image = c.kind === "spell" ? `assets/refonte/magie-${c.key}.jpg` : card && cardImage(card);
   const art = image ? `background-image:url('${image}')` : `background:${card ? card.bg : "linear-gradient(135deg, #3b0a12, #b4161b)"}`;
@@ -108,7 +151,7 @@ function duelCardHTML(c, { zone, slot = null, cls = "" }) {
   const cost = c.heroic ? `<i class="dc-cost ph">${c.cost}</i>` : unit && (zone === "hand") ? `<i class="dc-cost">${c.cost}</i>` : "";
   return `<button class="dc ${unit ? "" : "spell"} ${c.heroic ? "heroic" : ""} ${boosted ? "boosted" : ""} ${cls}" data-zone="${zone}" data-uid="${c.uid}" ${slot === null ? "" : `data-slot="${slot}"`} title="${escapeHTML(label)}" aria-label="${escapeHTML(label)}">
     <span class="dc-art" style="${art}">${emoji}</span>${cost}
-    <span class="dc-name">${escapeHTML(c.name)}</span>
+    <span class="dc-name">${escapeHTML(c.name)}</span>${doomed ? `<em class="dc-fate">Sera détruite</em>` : ""}
     ${unit ? `<span class="dc-stats"><b>${duelAtk(c)}</b><b class="${c.dmg ? "hurt" : ""}">${duelDef(c)}</b></span>` : `<span class="dc-mana">${c.cost}</span>`}
   </button>`;
 }
@@ -127,47 +170,55 @@ function duelDials(me, foe) {
   return `<svg class="d-dials" viewBox="0 0 900 1260" role="img" aria-label="Toi : ${me.mana} mana, ${me.ph} Ph. Ordinateur : ${foe.mana} mana, ${foe.ph} Ph.">${side(foe, DUEL_DIALS.foe)}${side(me, DUEL_DIALS.me)}</svg>`;
 }
 
-// Ce que la carte choisie peut viser : emplacements libres, cartes actives, banc, cartes ennemies
+// Ce que le choix en cours peut viser : emplacements libres, attaquants, cartes actives, banc, cartes ennemies
 function duelTargets() {
-  const none = { slots: [], field: false, bench: false, enemy: false };
+  const none = { slots: [], lanes: [], field: false, bench: false, enemy: false };
   if (!duelPick) return none;
-  const [me, foe] = duel.sides;
+  const [me, foe] = duel.sides, blocking = duel.combat === "block", all = [0, 1, 2];
   if (duelPick.zone === "hand") {
     const c = me.hand.find(x => x.uid === duelPick.uid);
     return c ? { ...none, field: c.target === "ally", bench: c.target === "ally", enemy: c.target === "enemy" } : none;
   }
-  const slots = me.field.map((u, i) => i).filter(i => !me.field[i] && (duel.combat === "block" ? foe.field[i] : duelCanAttack(duel, 0)));
-  return { ...none, slots, field: duel.combat === "declare" || duel.combat === "block" };
+  if (duelPick.zone === "lane") return { ...none, bench: true };
+  const slots = all.filter(i => !me.field[i] && (blocking ? foe.field[i] : duelCanAttack(duel, 0)));
+  if (duelPick.zone === "field") return { ...none, slots, lanes: blocking ? slots : [] };
+  return { ...none, slots, lanes: blocking ? all.filter(i => foe.field[i]) : [], field: Boolean(duel.combat) };
 }
+
+// Dégâts que mes PV vont prendre si je valide maintenant
+const duelIncoming = () => duel.sides[1].field.reduce((n, u, i) => n + (u && !duel.sides[0].field[i] ? duelAtk(u) : 0), 0);
 
 // Bouton rouge : l'action attendue maintenant
 function duelMainAction() {
   if (duel.winner !== null) return ["Terminé", null];
+  if (duelAnim) return ["Combat", null];
   if (duel.mulligan) return [duelSwaps.length ? `Échanger ${duelSwaps.length}` : "Garder", "keep"];
   if (duel.active !== 0) return ["Patiente", null];
   if (duel.combat === "declare") return ["Attaquer", "attack"];
-  if (duel.combat === "block") return [duel.sides[0].field.some(Boolean) ? "Bloquer" : "Subir", "block"];
+  if (duel.combat === "block") return ["Valider", "block", duelIncoming() ? `−${duelIncoming()} PV` : "0 dégât"];
   return [duel.passes ? "Finir la manche" : "Passer", "pass"];
 }
 
 function drawDuel() {
   const root = document.getElementById("tab-duel");
   if (!duel) return;
-  const [me, foe] = duel.sides, mine = duel.active === 0 && !duel.mulligan && duel.winner === null, can = duelTargets();
-  const hit = u => (duelHits.includes(u.uid) ? "hit" : "");
+  const [me, foe] = duel.sides, mine = duel.active === 0 && !duel.mulligan && !duelAnim && duel.winner === null, can = duelTargets();
+  const before = duelFxBefore(), blocking = mine && duel.combat === "block";
   const field = (s, side) => s.field.map((u, i) => {
-    const open = side === "me" && can.slots.includes(i);
-    if (!u) return `<button class="slot ${open ? "target" : ""}" data-zone="slot-${side}" data-slot="${i}" aria-label="Emplacement ${i + 1} vide" ${open ? "" : "disabled"}></button>`;
-    return duelCardHTML(u, { zone: `field-${side}`, slot: i, cls: `${hit(u)} ready ${(side === "me" ? can.field : can.enemy) ? "target" : ""}` });
+    const mySide = side === "me", open = mySide && can.slots.includes(i), rival = duel.sides[mySide ? 1 : 0].field[i], lane = blocking && mySide && rival;
+    if (!u) return `<button class="slot ${open ? "target" : ""} ${lane ? "lane" : ""}" data-zone="slot-${side}" data-slot="${i}" aria-label="${lane ? `Bloquer ${escapeHTML(rival.name)}, sinon ${duelAtk(rival)} dégâts` : `Emplacement ${i + 1} vide`}" ${open || lane ? "" : "disabled"}>${lane ? `<b>−${duelAtk(rival)} PV</b><span>Défendre</span>` : ""}</button>`;
+    const cls = mySide ? `${can.field ? "target" : ""} ${duelPick && duelPick.arm === i ? "armed" : ""}`
+      : `${can.enemy || can.lanes.includes(i) ? "target" : ""} ${blocking ? (rival ? "held" : "incoming") : ""} ${duelPick && duelPick.zone === "lane" && duelPick.slot === i ? "picked" : ""}`;
+    return duelCardHTML(u, { zone: `field-${side}`, slot: i, cls: `ready ${cls}`, doomed: blocking && rival && duelAtk(rival) >= duelDef(u) });
   }).join("");
   const canMove = mine && (duel.combat === "block" || duelCanAttack(duel, 0));
-  const bench = (s, side) => s.bench.map(c => duelCardHTML(c, { zone: `bench-${side}`, cls: `${hit(c)} ${duelPick && duelPick.uid === c.uid ? "picked" : ""} ${(side === "me" ? can.bench : can.enemy) ? "target" : ""} ${side === "me" && canMove ? "ready" : ""}` })).join("") || `<span class="zone-empty">${side === "me" ? "Ton banc est vide" : ""}</span>`;
+  const bench = (s, side) => s.bench.map(c => duelCardHTML(c, { zone: `bench-${side}`, cls: `${duelPick && duelPick.uid === c.uid ? "picked" : ""} ${(side === "me" ? can.bench : can.enemy) ? "target" : ""} ${side === "me" && canMove ? "ready" : ""}` })).join("") || `<span class="zone-empty">${side === "me" ? "Ton banc est vide" : ""}</span>`;
   const gauge = (s, side, i) => `<div class="d-gauge ${side}">${duel.token === i ? '<svg class="ico" role="img" aria-label="Jeton d\'attaque"><use href="#i-swords"/></svg>' : ""}<span class="d-mana" title="Points de mana">Mana <b>${s.mana}</b>/${s.manaMax}${s.spellMana ? ` +${s.spellMana}` : ""}</span>
     <span class="d-ph" title="Points Héroïques">Ph ${Array.from({ length: DUEL.PH_MAX }, (_, i) => `<i class="${i < s.ph ? "on" : ""}"></i>`).join("")}</span></div>`;
-  const [mainLabel, mainAction] = duelMainAction();
-  const picking = mine && (duelPick || duel.combat === "declare");
+  const [mainLabel, mainAction, mainNote] = duelMainAction();
+  const picking = mine && (duelPick || (duel.combat && me.field.some(Boolean)));
   root.innerHTML = `
-    <div class="duel-bar"><span class="tag-test">En test</span><span>${duel.mulligan ? "Main de départ" : `Manche ${duel.round} · ${duel.winner !== null ? "terminé" : mine ? "à toi" : "ordinateur"}`}</span>
+    <div class="duel-bar"><span class="tag-test">${duelLevelName()}</span><span>${duel.mulligan ? "Main de départ" : `Manche ${duel.round} · ${duel.winner !== null ? "terminé" : duelAnim ? "combat" : mine ? "à toi" : "ordinateur"}`}</span>
       <button class="btn-secondary soc-btn" data-duel="new">Recommencer</button><button class="btn-secondary soc-btn" data-go="play">Quitter</button></div>
     <div class="duel-stage">
       <div class="d-hero foe" aria-hidden="true"></div><div class="d-hero me" aria-hidden="true"></div>
@@ -183,82 +234,204 @@ function drawDuel() {
       ${duelDials(me, foe)}${gauge(foe, "foe", 1)}${gauge(me, "me", 0)}
       ${duel.mulligan ? "" : `<div class="d-token ${duel.token === 0 ? "me" : "foe"}" title="Jeton d'attaque : ${duel.token === 0 ? "toi" : "l'ordinateur"}"><span>${duel.attacked ? "Attaque faite" : "Attaque"}</span></div>`}
       <p class="d-hint" role="status">${escapeHTML(duelHint)}</p>
-      <div class="d-actions"><button class="d-attack" ${mainAction ? `data-duel="${mainAction}"` : "disabled"}>${mainLabel}</button>
+      <div class="d-actions"><button class="d-attack" ${mainAction ? `data-duel="${mainAction}"` : "disabled"}><span>${mainLabel}</span>${mainNote ? `<small>${mainNote}</small>` : ""}</button>
         ${picking ? `<button class="d-end" data-duel="cancel">Annuler</button>` : ""}</div>
       <button class="d-history" data-duel="log" aria-expanded="${duelLogOpen}" aria-label="Historique"><svg class="ico" aria-hidden="true"><use href="#i-scroll"/></svg></button>
       <div class="d-hand">${me.hand.map(c => duelCardHTML(c, { zone: "hand", cls: `${duel.mulligan || duelCanPlay(duel, 0, c) ? "can" : ""} ${duelSwaps.includes(c.uid) ? "swap" : ""} ${duelPick && duelPick.uid === c.uid ? "picked" : ""}` })).join("")}</div>
       ${duelLogOpen ? `<div class="d-log"><h3>Historique</h3><ol>${duel.log.slice(0, 60).map(l => `<li><small>M${l.turn}</small> ${escapeHTML(l.text)}</li>`).join("")}</ol></div>` : ""}
-      ${duel.winner === null ? "" : `<div class="d-over"><h2>${duel.winner === 0 ? "VICTOIRE" : "DÉFAITE"}</h2><p>Duel d'entraînement : rien n'est gagné ni perdu.</p>
-        <button class="btn-primary" data-duel="new">Rejouer</button><button class="btn-secondary" data-go="play">Quitter</button></div>`}
+      ${duel.winner === null ? "" : `<div class="d-over"><h2>${duel.winner === 0 ? "VICTOIRE" : "DÉFAITE"}</h2><p>Entraînement, niveau ${duelLevelName().toLowerCase()} : rien n'est gagné ni perdu.</p>
+        <button class="btn-primary" data-duel="new">Rejouer</button><button class="btn-secondary" data-go="play">Changer de niveau</button></div>`}
     </div>`;
-  duelHits = [];
+  duelFxAfter(before);
 }
 
 /* ---------- Actions du joueur ---------- */
-function duelDo(result, done) {
+// done : texte affiché si l'action réussit ; à défaut fromResult(résultat), ou la dernière ligne de l'historique
+function duelDo(result, done, fromResult) {
+  const round = duelSeen && duelSeen.g === duel ? duelSeen.round : duel.round;
   if (!result.ok) duelHint = result.error;
-  else { duelPick = null; duelHint = done || duel.log[0].text; }
+  else { duelPick = null; duelHint = done || (fromResult ? fromResult(result) : duel.log[0].text); }
   drawDuel();
-  duelAiSchedule();
+  duelAiSchedule(duel.round > round ? DUEL_AI_DELAY + 700 : DUEL_AI_DELAY);
 }
 const duelSay = text => { duelHint = text; drawDuel(); };
 
+async function duelCastNow(uid, target) {
+  const g = duel;
+  g.lastCast = null;
+  const r = duelCast(g, uid, target), text = g.log[0].text;
+  if (r.ok && !await duelShowCast(g)) return;
+  duelDo(r, text);
+}
+
+// Banc → terrain. Un bloqueur déjà placé là retourne sur le banc
+function duelPlace(uid, slot) {
+  if (duel.sides[0].field[slot]) duelRecall(duel, slot);
+  const r = duelToField(duel, uid, slot);
+  duelDo(r, duel.combat === "block" ? "Défenseur placé. Place les autres, ou appuie sur Valider." : "Ajoute d'autres attaquants, ou appuie sur Attaquer.");
+}
+function duelMove(from, to) {
+  const u = duel.sides[0].field[from];
+  duelRecall(duel, from);
+  duelPlace(u.uid, to);
+}
+
 function duelClick(el) {
   const { zone } = el.dataset, uid = Number(el.dataset.uid), slot = Number(el.dataset.slot), me = duel.sides[0];
-  if (duel.winner !== null) return;
+  if (duel.winner !== null || duelAnim) return;
   if (duel.mulligan) {
     if (zone !== "hand") return;
     duelSwaps = duelSwaps.includes(uid) ? duelSwaps.filter(x => x !== uid) : [...duelSwaps, uid];
     return drawDuel();
   }
   if (duel.active !== 0) return;
-  const can = duelTargets();
+  const can = duelTargets(), blocking = duel.combat === "block", pick = duelPick;
 
-  if (duelPick && duelPick.uid === uid) { duelPick = null; return duelSay("Choix annulé."); }
-  if (duelPick && duelPick.zone === "hand" && ((can.enemy && /-foe$/.test(zone)) || (can.bench && /^(field|bench)-me$/.test(zone)))) return duelDo(duelCast(duel, duelPick.uid, uid));
+  if (pick && pick.uid === uid) { duelPick = null; return duelSay("Choix annulé."); }
+  if (pick && pick.zone === "hand" && ((can.enemy && /^(field|bench)-foe$/.test(zone)) || (can.bench && /^(field|bench)-me$/.test(zone)))) return duelCastNow(pick.uid, uid);
   if (zone === "hand") {
     const c = me.hand.find(x => x.uid === uid);
     if (c.kind === "unit") return duelDo(duelPlayUnit(duel, uid));
-    if (!c.target) return duelDo(duelCast(duel, uid));
+    if (!c.target) return duelCastNow(uid);
     if (duelBudget(me, c) < c.cost) return duelSay(`Il faut ${c.cost} de mana (tu en as ${duelBudget(me, c)} pour une magie).`);
     if (!duelCanPlay(duel, 0, c)) return duelSay(c.target === "enemy" ? "Aucune carte ennemie à viser." : "Tu n'as aucune carte à viser.");
     duelPick = { zone: "hand", uid };
     return duelSay(`${c.name} : ${c.text}. Choisis la cible.`);
   }
   if (zone === "hero") return duelDo(duelSummon(duel, uid));
-  if (zone === "slot-me" && duelPick) {
-    const attacking = duel.combat !== "block";
-    return duelDo(duelToField(duel, duelPick.uid, slot), attacking ? "Ajoute d'autres attaquants, ou appuie sur Attaquer." : "Bloqueur placé. Appuie sur Bloquer quand tu as fini.");
+
+  // Un attaquant, ou la place en face de lui
+  if (zone === "slot-me" || (zone === "field-foe" && blocking)) {
+    if (pick && pick.zone === "bench") return duelPlace(pick.uid, slot);
+    if (!blocking) return;
+    if (pick && pick.zone === "lane" && pick.slot === slot) { duelPick = null; return duelSay("Choix annulé."); }
+    if (!me.bench.length) return duelSay("Ton banc est vide : aucune carte ne peut défendre.");
+    duelPick = { zone: "lane", slot };
+    return duelSay(`Qui bloque ${duel.sides[1].field[slot].name} ? Choisis une carte de ton banc.`);
   }
   if (zone === "field-me") {
-    if (duelPick && duelPick.zone === "bench") return duelDo(duelSacrifice(duel, duelPick.uid, slot));
-    return duelDo(duelRecall(duel, slot), "Carte rappelée sur le banc.");
+    if (!pick || pick.zone !== "bench") return duelDo(duelRecall(duel, slot), "Carte rappelée sur le banc.");
+    const c = me.bench.find(x => x.uid === pick.uid), u = me.field[slot];
+    if (pick.arm === slot) { duelFly.set(c.uid, u.uid); return duelDo(duelSacrifice(duel, c.uid, slot)); }
+    duelPick = { ...pick, arm: slot };
+    return duelSay(`Sacrifier ${c.name} ? Elle sera détruite et ${u.name} gagnera +${duelAtk(c)}/+${duelDef(c)}. Touche encore ${u.name} pour confirmer.`);
   }
   if (zone === "bench-me") {
-    if (duel.combat !== "block" && !duelCanAttack(duel, 0)) return duelSay(duel.token !== 0 ? "L'ordinateur a le jeton d'attaque : tu attaqueras à la prochaine manche." : "Tu as déjà attaqué cette manche.");
+    if (pick && pick.zone === "lane") return duelPlace(uid, pick.slot);
+    if (!blocking && !duelCanAttack(duel, 0)) return duelSay(duel.token !== 0 ? "L'ordinateur a le jeton d'attaque : tu attaqueras à la prochaine manche." : "Tu as déjà attaqué cette manche.");
     duelPick = { zone: "bench", uid };
-    const c = me.bench.find(x => x.uid === uid), active = me.field.some(Boolean);
-    return duelSay(duel.combat === "block" ? `${c.name} : choisis l'attaquant à bloquer${active ? ", ou une carte active à renforcer (sacrifice)" : ""}.`
-      : `${c.name} : choisis un emplacement pour attaquer${active ? `, ou une carte active à renforcer (sacrifice, +${duelAtk(c)}/+${duelDef(c)})` : ""}.`);
+    const c = me.bench.find(x => x.uid === uid), more = me.field.some(Boolean) ? ", ou une de tes cartes actives à renforcer (sacrifice)" : "";
+    return duelSay(`${c.name} : ${blocking ? "choisis l'attaquant à bloquer" : "choisis un emplacement pour attaquer"}${more}.`);
   }
 }
 
+// Sans carte choisie, « Annuler » rappelle toutes les cartes placées
 function duelCancel() {
-  if (!duelPick && duel.combat === "declare") [0, 1, 2].forEach(i => duel.sides[0].field[i] && duelRecall(duel, i));
+  if (!duelPick) [0, 1, 2].forEach(i => duel.sides[0].field[i] && duelRecall(duel, i));
   duelPick = null;
   duelSay("Choix annulé.");
 }
 
+/* ---------- Glisser-déposer (souris et doigt) : la carte suit le pointeur, le terrain montre où la lâcher ---------- */
+let duelDrag = null;   // { id, uid, zone, slot, x, y, el, rect, ghost }
+
+function duelLaneAt(x, y) {
+  const mine = duelFind(".d-field.me"), foe = duelFind(".d-field.foe");
+  if (y < foe.getBoundingClientRect().top - 10 || y > mine.getBoundingClientRect().bottom + 10) return null;
+  const i = [...mine.children].findIndex(el => { const r = el.getBoundingClientRect(); return x >= r.left - 8 && x <= r.right + 8; });
+  return i < 0 || (duel.combat === "block" && !duel.sides[1].field[i]) ? null : i;
+}
+
+function duelDragStart(d) {
+  const c = duel.sides[0].hand.find(x => x.uid === d.uid);
+  if (d.zone === "hand" ? !duelCanPlay(duel, 0, c) : d.zone === "bench-me" ? duel.combat !== "block" && !duelCanAttack(duel, 0) : !duel.combat) {
+    duelPick = null;
+    duelClick(d.el);   // explique pourquoi c'est impossible
+    return false;
+  }
+  d.rect = d.el.getBoundingClientRect();
+  d.ghost = duelGhost(d.el, d.rect);
+  d.ghost.classList.add("fx-drag");
+  duelPick = d.zone === "bench-me" ? { zone: "bench", uid: d.uid } : d.zone === "field-me" ? { zone: "field", uid: d.uid } : c.target ? { zone: "hand", uid: d.uid } : null;
+  duelHint = d.zone !== "hand" ? (duel.combat === "block" ? "Lâche ta carte face à l'attaquant à bloquer." : "Lâche ta carte sur un emplacement pour attaquer.")
+    : c.target ? `${c.text} : lâche la magie sur sa cible.` : c.kind === "unit" ? "Lâche la carte sur le terrain pour la poser." : `${c.text} : lâche la magie sur le terrain.`;
+  drawDuel();
+  const source = duelFind(`[data-uid="${d.uid}"]`);
+  if (source) source.classList.add("dragged");
+  try { document.getElementById("tab-duel").setPointerCapture(d.id); } catch (_) {}
+  return true;
+}
+
+function duelDrop(d, x, y) {
+  const under = document.elementFromPoint(x, y), over = under && under.closest("#tab-duel [data-zone]"), lane = duelLaneAt(x, y), me = duel.sides[0];
+  duelFrom.set(d.uid, d.ghost.getBoundingClientRect());
+  if (d.zone === "hand") {
+    const c = me.hand.find(u => u.uid === d.uid);
+    if (!under || !under.closest(".duel-stage") || under.closest(".d-hand")) { duelPick = null; return duelSay("Carte gardée en main."); }
+    if (c.kind === "unit") return duelDo(duelPlayUnit(duel, c.uid));
+    if (!c.target) return duelCastNow(c.uid);
+    return over && over.classList.contains("target") ? duelClick(over) : duelSay(`${c.name} : choisis la cible.`);
+  }
+  if (d.zone === "bench-me") {
+    if (over && over.dataset.zone === "field-me") return duelClick(over);   // sacrifice, à confirmer
+    if (lane !== null) return duelPlace(d.uid, lane);
+    duelPick = null;
+    return duelSay("Carte gardée sur le banc.");
+  }
+  duelPick = null;
+  if (lane === null) return duelDo(duelRecall(duel, d.slot), "Carte rappelée sur le banc.");
+  return lane !== d.slot && !me.field[lane] ? duelMove(d.slot, lane) : drawDuel();
+}
+
+document.addEventListener("pointerdown", e => {
+  const el = e.isPrimary && !e.button && e.target.closest("#tab-duel .dc[data-zone]");
+  if (!el || !/^(hand|bench-me|field-me)$/.test(el.dataset.zone) || !duel || duelAnim || duel.mulligan || duel.active !== 0 || duel.winner !== null) return;
+  duelDrag = { id: e.pointerId, uid: Number(el.dataset.uid), zone: el.dataset.zone, slot: Number(el.dataset.slot), x: e.clientX, y: e.clientY, el, ghost: null };
+});
+document.addEventListener("pointermove", e => {
+  const d = duelDrag;
+  if (!d || e.pointerId !== d.id) return;
+  if (!d.ghost && (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 9 || !d.el.isConnected)) return;
+  if (!d.ghost && !duelDragStart(d)) { duelDrag = null; return; }
+  d.ghost.style.transform = `translate(${e.clientX - d.x}px, ${e.clientY - d.y}px) rotate(-3deg) scale(1.08)`;
+  const lane = d.zone === "hand" ? null : duelLaneAt(e.clientX, e.clientY);
+  document.querySelectorAll("#tab-duel .d-field [data-slot]").forEach(s => s.classList.toggle("over", Number(s.dataset.slot) === lane));
+});
+let duelDropped = false;   // le clic qui suit un glisser ne compte pas
+document.addEventListener("pointerup", e => {
+  const d = duelDrag;
+  if (!d || e.pointerId !== d.id) return;
+  duelDrag = null;
+  if (!d.ghost) return;
+  duelDropped = true;
+  setTimeout(() => { duelDropped = false; }, 0);
+  duelDrop(d, e.clientX, e.clientY);
+  d.ghost.remove();
+});
+document.addEventListener("pointercancel", e => {
+  const d = duelDrag;
+  if (!d || e.pointerId !== d.id) return;
+  duelDrag = null;
+  if (d.ghost) { d.ghost.remove(); duelPick = null; drawDuel(); }
+});
+
 document.addEventListener("click", e => {
+  if (duelDropped) return;
+  const level = e.target.closest("[data-level]");
+  if (level) {
+    duelLevelId = level.dataset.level;
+    try { localStorage.setItem(DUEL_LEVEL_KEY, duelLevelId); } catch (_) {}
+    return renderPlay();
+  }
   const action = e.target.closest("[data-duel]");
   if (action) {
     const kind = action.dataset.duel;
     if (kind === "new") {
-      if (duel && duel.winner === null && currentRoute === "duel" && !confirm("Abandonner ce duel et en commencer un autre ?")) return;
+      if (duel && duel.winner === null && !confirm("Abandonner ce duel et en commencer un autre ?")) return;
       return duelStart();
     }
     if (kind === "resume") return goTab("duel");
-    if (!duel) return;
+    if (!duel || duelAnim) return;
     if (kind === "log") { duelLogOpen = !duelLogOpen; return drawDuel(); }
     if (kind === "keep") {
       duelMulligan(duel, [duelSwaps, duelAiSwaps(duel, 1)]);
@@ -268,11 +441,7 @@ document.addEventListener("click", e => {
     if (duel.active !== 0 || duel.winner !== null) return;
     if (kind === "cancel") return duelCancel();
     if (kind === "attack") return duelDo(duelAttack(duel), "L'ordinateur choisit ses bloqueurs.");
-    if (kind === "block") {
-      const r = duelStrike(duel);
-      if (r.ok) duelHits = r.hits;
-      return duelDo(r, r.ok ? duelStrikeText(r) : "");
-    }
+    if (kind === "block") return duelFight();
     if (kind === "pass") {
       const round = duel.round, r = duelPass(duel);
       return duelDo(r, duel.round > round ? duelRoundText() : "Tu passes. À l'ordinateur.");
