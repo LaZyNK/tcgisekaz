@@ -235,8 +235,10 @@ function drawAdminCards() {
     ${adminSubnav()}
     <p class="section-subtitle">Catalogue des ${ADMIN.cards.length} cartes. Les joueurs voient les changements au prochain chargement de leur page (au plus 10 minutes pour une page ouverte).</p>
     <input type="file" id="adm-image-file" accept="image/*" hidden>
+    <input type="file" id="adm-image-files" accept="image/*" multiple hidden>
     <p class="admin-status" id="adm-upload-status" role="status">${esc(ADMIN.status)}</p>
-    ${ADMIN.editing ? adminCardForm() : `<p class="admin-add"><button class="btn-primary soc-btn" data-adm="new-card">+ NOUVELLE CARTE</button></p>`}
+    ${ADMIN.editing ? adminCardForm() : `<p class="admin-add"><button class="btn-primary soc-btn" data-adm="new-card">+ NOUVELLE CARTE</button>
+      <button class="btn-secondary soc-btn" data-adm="many-images" title="Chaque fichier porte le numéro de sa carte : 107.webp">ENVOYER PLUSIEURS IMAGES</button></p>`}
     <div class="leaderboard-wrap"><table class="leaderboard-table admin-table">
       <thead><tr><th>#</th><th></th><th>Carte</th><th>Rareté</th><th>Édition</th><th>Image</th><th>Possédée</th><th></th></tr></thead>
       <tbody>${rows}</tbody></table></div>`;
@@ -368,48 +370,123 @@ function adminCropBlob(source, crop, cropSize) {
   return adminWebp(canvas, 0.8);
 }
 
+// After a failure nothing new starts, and what is under way ends before this throws: it cannot run into the next card
 async function adminPool(items, limit, work) {
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => { while (next < items.length) await work(items[next++]); }));
+  const ended = await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    try {
+      while (next < items.length) await work(items[next++]);
+    } catch (e) {
+      next = items.length;
+      throw e;
+    }
+  }));
+  const failure = ended.find(r => r.status === "rejected");
+  if (failure) throw failure.reason;
 }
 
-async function adminUploadImage(cardId, file) {
+// Sends one picture and points the card at it; throws, with the reason to show, when anything fails (the card is then left as it was)
+async function adminSendImage(cardId, file, prefix = "") {
+  const call = async (action, params) => {
+    const r = await api(action, { cardId, ...params }, { silent: true });
+    if (!r.ok) throw new Error(r.message || "Serveur indisponible, réessaie dans un instant.");
+    if (!adminIsAdmin()) throw new Error("Session admin terminée.");
+    return r.result;
+  };
+  adminStatus(`${prefix}Lecture de l'image…`);
+  const bitmap = await createImageBitmap(file).catch(() => { throw new Error("Image illisible (formats acceptés : WebP, PNG, JPEG)."); });
+  adminStatus(`${prefix}Préparation de l'envoi…`);
+  const plan = await call("admin_card_image_prepare");
+  const { main, pixels } = await adminImageSource(file, bitmap, plan.imageSize, 5 * 1048576);
+
+  adminStatus(`${prefix}Préparation des ${plan.crops.length} extraits des mini-jeux…`);
+  const crops = [];
+  for (const c of plan.crops) crops.push({ ...c, blob: await adminCropBlob(pixels, c.crop, plan.cropSize) });
+  bitmap.close();
+
+  const jobs = [{ ...plan.image, blob: main }, ...crops];
+  let sent = 0;
+  await adminPool(jobs, ADMIN_UPLOADS_AT_ONCE, async job => {
+    const { error } = await sb.storage.from(job.bucket).uploadToSignedUrl(job.path, job.token, job.blob, { contentType: "image/webp", cacheControl: "31536000" });
+    if (error) throw new Error("Envoi refusé : " + error.message);
+    adminStatus(`${prefix}Envoi des fichiers… ${++sent}/${jobs.length}`);
+  });
+
+  adminStatus(`${prefix}Enregistrement…`);
+  ADMIN.cards = (await call("admin_card_image_commit", { image: plan.image.path, crops: plan.crops.map(c => ({ variant: c.variant, path: c.path })) })).cards;
+}
+
+// Runs `work` as the only upload; the text it returns stays on the status line
+async function adminUploading(work) {
   if (ADMIN.uploading) return;
   ADMIN.uploading = true;
+  let summary = "";
   try {
-    adminStatus("Lecture de l'image…");
-    const bitmap = await createImageBitmap(file).catch(() => { throw new Error("Image illisible (formats acceptés : WebP, PNG, JPEG)."); });
-    adminStatus("Préparation de l'envoi…");
-    const prepared = await api("admin_card_image_prepare", { cardId });
-    if (!prepared.ok || !adminIsAdmin()) return;
-    const plan = prepared.result;
-    const { main, pixels } = await adminImageSource(file, bitmap, plan.imageSize, 5 * 1048576);
-
-    adminStatus(`Préparation des ${plan.crops.length} extraits des mini-jeux…`);
-    const crops = [];
-    for (const c of plan.crops) crops.push({ ...c, blob: await adminCropBlob(pixels, c.crop, plan.cropSize) });
-
-    const jobs = [{ ...plan.image, blob: main }, ...crops];
-    let sent = 0;
-    await adminPool(jobs, ADMIN_UPLOADS_AT_ONCE, async job => {
-      const { error } = await sb.storage.from(job.bucket).uploadToSignedUrl(job.path, job.token, job.blob, { contentType: "image/webp", cacheControl: "31536000" });
-      if (error) throw new Error("Envoi refusé : " + error.message);
-      adminStatus(`Envoi des fichiers… ${++sent}/${jobs.length}`);
-    });
-
-    adminStatus("Enregistrement…");
-    const done = await api("admin_card_image_commit", { cardId, image: plan.image.path, crops: plan.crops.map(c => ({ variant: c.variant, path: c.path })) });
-    if (!done.ok || !adminIsAdmin()) return;
-    ADMIN.cards = done.result.cards;
-    showToast("✅ Illustration en ligne");
+    summary = await work() || "";
   } catch (e) {
     console.error(e);
-    showToast("❌ " + (e.message || "Envoi impossible"));
+    if (adminIsAdmin()) showToast("❌ " + (e.message || "Envoi impossible"));
   } finally {
     ADMIN.uploading = false;
-    ADMIN.status = "";
+    ADMIN.status = adminIsAdmin() ? summary : "";
     if (adminIsAdmin() && ADMIN.sub === "cards" && ADMIN.cards) drawAdminCards();
   }
+}
+
+const adminUploadImage = (cardId, file) => adminUploading(async () => {
+  await adminSendImage(cardId, file);
+  showToast("✅ Illustration en ligne");
+});
+
+// Several pictures at once: the file name says the card (107.webp). A card that already has its art is left alone, so that
+// choosing the same folder again only sends what is missing.
+function adminSortFiles(files) {
+  const sorted = { jobs: [], already: [], ignored: [] };
+  for (const file of files) {
+    const id = (file.name.match(/^(\d{3})\.(webp|png|jpe?g)$/i) || [])[1];
+    const card = id && ADMIN.cards.find(c => c.id === id);
+    if (!card || sorted.jobs.some(j => j.id === id)) sorted.ignored.push(file.name);
+    else if (card.hasImage) sorted.already.push(id);
+    else sorted.jobs.push({ id, file });
+  }
+  sorted.jobs.sort((a, b) => a.id.localeCompare(b.id));
+  return sorted;
+}
+
+const ADMIN_FAILURES_IN_A_ROW = 3;   // the connection or the server is down: no point in trying the rest
+
+async function adminUploadMany(files) {
+  if (ADMIN.uploading) return;
+  const { jobs, already, ignored } = adminSortFiles(files);
+  const plural = (n, word) => `${n} ${word}${n > 1 ? "s" : ""}`;
+  const names = list => list.slice(0, 8).join(", ") + (list.length > 8 ? "…" : "");
+  const notes = [
+    already.length ? `${plural(already.length, "carte")} avec déjà une image` : "",
+    ignored.length ? `${plural(ignored.length, "fichier")} sans carte à ce nom ou en double (${names(ignored)})` : "",
+  ].filter(Boolean).join(", ");
+  if (!jobs.length) { adminStatus(`Rien à envoyer${notes ? ` : ${notes}` : ""}. Un fichier porte le numéro de sa carte (107.webp).`); return; }
+  if (!confirm(`Envoyer ${plural(jobs.length, "illustration")} (${names(jobs.map(j => j.id))}) ?${notes ? `\nLaissé de côté : ${notes}.` : ""}\nGarde cette page ouverte jusqu'à la fin.`)) return;
+
+  await adminUploading(async () => {
+    const failed = [];
+    let done = 0, inARow = 0;
+    for (const [i, { id, file }] of jobs.entries()) {
+      try {
+        await adminSendImage(id, file, `Carte ${id} (${i + 1}/${jobs.length}) · `);
+        done++; inARow = 0;
+      } catch (e) {
+        console.error(id, e);
+        failed.push(`${id} (${e.message || "envoi impossible"})`);
+        if (!adminIsAdmin() || ++inARow === ADMIN_FAILURES_IN_A_ROW) break;
+      }
+    }
+    const left = jobs.length - done - failed.length;
+    showToast(done === jobs.length ? `✅ ${plural(done, "illustration")} en ligne` : `⚠️ ${done}/${jobs.length} illustrations en ligne`);
+    return `${done}/${jobs.length} illustrations en ligne.`
+      + (failed.length ? ` Échecs : ${failed.join(", ")}.` : "")
+      + (left ? ` Envoi arrêté, ${left} non tentées.` : "")
+      + (done < jobs.length ? " Choisis les mêmes fichiers pour reprendre." : "");
+  });
 }
 
 /* ---------- Actions ---------- */
@@ -445,7 +522,7 @@ adminRoot().addEventListener("click", async e => {
   const t = e.target.closest("button");
   if (!t) return;
   const field = id => document.getElementById(id);
-  const cardAction = t.dataset.admCardEdit || t.dataset.admCardDelete || t.dataset.admCardImage || ["new-card", "save-card", "cancel-card"].includes(t.dataset.adm);
+  const cardAction = t.dataset.admCardEdit || t.dataset.admCardDelete || t.dataset.admCardImage || ["new-card", "save-card", "cancel-card", "many-images"].includes(t.dataset.adm);
   if (ADMIN.uploading && cardAction) { showToast("Un envoi est en cours."); return; }
 
   if (t.dataset.admSub) { ADMIN.sub = t.dataset.admSub; ADMIN.editing = null; if (ADMIN.sub === "players") ADMIN.sheet = null; renderAdmin(); return; }
@@ -456,6 +533,12 @@ adminRoot().addEventListener("click", async e => {
   if (t.dataset.adm === "back") { ADMIN.sheet = null; loadAdminList(); return; }
   if (t.dataset.adm === "save") { adminSavePlayer(); return; }
   if (t.dataset.adm === "new-card") { ADMIN.editing = "new"; drawAdminCards(); return; }
+  if (t.dataset.adm === "many-images") {
+    const input = field("adm-image-files");
+    input.value = "";   // the same files can be chosen again after a failure
+    input.click();
+    return;
+  }
   if (t.dataset.adm === "cancel-card") { ADMIN.editing = null; drawAdminCards(); return; }
   if (t.dataset.adm === "save-card") { adminSaveCard(); return; }
   if (t.dataset.admCardImage) {
@@ -501,6 +584,7 @@ adminRoot().addEventListener("change", e => {
     if (file && ADMIN.imageFor) adminUploadImage(ADMIN.imageFor, file);
     return;
   }
+  if (e.target.id === "adm-image-files") { adminUploadMany([...e.target.files]); return; }
   if (e.target.id === "adm-card-image") { adminCardImagePreview(e.target.files[0]); return; }
   if (e.target.id !== "adm-card-edition") return;
   const handmade = document.getElementById("adm-card-handmade");   // only the Isekaz edition has handmade cards
