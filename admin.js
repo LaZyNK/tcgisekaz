@@ -21,12 +21,12 @@ const ADMIN_STATS = {
 /* --- Visibilité de l'onglet (appelé par updateUI) et affichage à l'ouverture (appelé par la navigation) --- */
 function adminOnState() {
   const admin = adminIsAdmin();
-  document.querySelector('.nav-btn[data-tab="admin"]').classList.toggle("hidden", !admin);
+  document.getElementById("nav-admin").classList.toggle("hidden", !admin);
   if (admin) return;
   // Rien d'une session admin ne reste (ni en mémoire, ni dans la page) quand le compte n'est plus admin
   ADMIN.list = null; ADMIN.sheet = null; ADMIN.cards = null; ADMIN.editing = null; ADMIN.status = "";
   if (adminRoot().innerHTML) adminRoot().innerHTML = "";
-  if (adminRoot().classList.contains("active")) goTab("boosters");
+  if (adminRoot().classList.contains("active")) goTab("home");
 }
 function adminTabShown(tab) {
   if (tab === "admin") renderAdmin();

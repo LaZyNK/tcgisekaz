@@ -94,15 +94,13 @@ async function claimDaily() {
   showToast(`🎁 Bonus quotidien : +🪙 ${gain} +💎 ${DAILY_GEMS} (série de ${streak} jour${streak > 1 ? "s" : ""})`);
 }
 function updateDailyButton() {
-  const btn = document.getElementById("btn-daily");
-  if (!btn) return;
-  if (dailyAvailable()) {
-    btn.disabled = false;
-    btn.textContent = `🎁 BONUS QUOTIDIEN • 🪙 ${dailyReward(nextDailyStreak())} + 💎 ${DAILY_GEMS}`;
-  } else {
-    btn.disabled = true;
-    btn.textContent = `✅ BONUS RÉCUPÉRÉ • série ${state.dailyStreak || 1} j • demain 🪙 ${dailyReward((state.dailyStreak || 1) + 1)} + 💎 ${DAILY_GEMS}`;
-  }
+  const available = dailyAvailable();
+  document.querySelectorAll("[data-daily]").forEach(btn => {
+    btn.disabled = !available;
+    btn.textContent = available
+      ? `🎁 BONUS QUOTIDIEN • 🪙 ${dailyReward(nextDailyStreak())} + 💎 ${DAILY_GEMS}`
+      : `✅ BONUS RÉCUPÉRÉ • série ${state.dailyStreak || 1} j • demain 🪙 ${dailyReward((state.dailyStreak || 1) + 1)} + 💎 ${DAILY_GEMS}`;
+  });
 }
 const SKIP_COST = 25;
 
@@ -208,20 +206,99 @@ function showToast(msg) {
   toast._t = setTimeout(() => toast.classList.add("hidden"), 3000);
 }
 
-/* --- NAVIGATION --- */
-document.querySelectorAll(".nav-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
-    document.querySelectorAll(".tab-section").forEach(s => s.classList.remove("active"));
-    btn.classList.add("active");
-    document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
-    updateUI();
-    if (btn.dataset.tab === "leaderboard") loadLeaderboard();
-    if (typeof socialTabShown === "function") socialTabShown(btn.dataset.tab);
-    if (typeof adminTabShown === "function") adminTabShown(btn.dataset.tab);
-  });
+/* --- NAVIGATION ---
+   Une route = un écran. `group` : l'entrée du menu principal ; `section` : l'élément #tab-… à afficher (l'id de la route par défaut) ;
+   `label` : le nom dans le sous-menu (sans label, l'écran n'y apparaît pas). L'adresse suit la route (#/collection). */
+const ROUTES = {
+  home:         { group: "home" },
+  play:         { group: "play", label: "Duel" },
+  duel:         { group: "play" },
+  games:        { group: "play", label: "Mini-jeux" },
+  collection:   { group: "collection", label: "Mes cartes" },
+  boosters:     { group: "collection", label: "Ouvrir un booster" },
+  grading:      { group: "collection", label: "Gradation" },
+  market:       { group: "collection", label: "Recyclage" },
+  rarities:     { group: "collection", label: "Raretés" },
+  quests:       { group: "quests", label: "Quêtes" },
+  achievements: { group: "quests", label: "Succès", section: "quests" },
+  bonus:        { group: "quests", label: "Bonus et missions" },
+  trade:        { group: "trade", label: "Marché public" },
+  trades:       { group: "trade", label: "Échanges", section: "trade" },
+  shop:         { group: "shop", label: "Boosters" },
+  cosmetics:    { group: "shop", label: "Cosmétiques" },
+  news:         { group: "news" },
+  leaderboard:  { group: "leaderboard", label: "Cartes" },
+  fights:       { group: "leaderboard", label: "Combats" },
+  settings:     { group: "settings", label: "Paramètres" },
+  profile:      { group: "settings", label: "Mon profil" },
+  admin:        { group: "admin" },
+};
+let currentRoute = "home";
+
+function renderSubnav() {
+  const group = ROUTES[currentRoute].group;
+  const items = Object.entries(ROUTES).filter(([, r]) => r.group === group && r.label);
+  document.getElementById("subnav").innerHTML = items.length < 2 ? "" : items.map(([id, r]) =>
+    `<button class="subnav-btn ${id === currentRoute || (id === "play" && currentRoute === "duel") ? "active" : ""}" data-go="${id}">${r.label}</button>`).join("");
+  const active = document.querySelector("#subnav .active");
+  if (active) active.parentNode.scrollLeft = active.offsetLeft - 40;   // téléphone : le sous-menu défile, l'entrée active reste visible
+}
+
+function closeMenus() {
+  document.getElementById("user-menu").classList.add("hidden");
+  document.getElementById("btn-user").setAttribute("aria-expanded", "false");
+  document.querySelector(".navbar").classList.remove("menu-open");
+  document.getElementById("btn-burger").setAttribute("aria-expanded", "false");
+}
+
+// Ce que chaque écran doit charger ou redessiner quand il s'affiche (aussi rappelé après une connexion ou une déconnexion)
+function routeShown() {
+  if (currentRoute === "leaderboard") loadLeaderboard();
+  if (currentRoute === "games") renderGames();
+  socialTabShown(currentRoute);
+  adminTabShown(currentRoute);
+  homeTabShown(currentRoute);
+  duelTabShown(currentRoute);
+}
+
+function goTab(id, { keepAddress = false } = {}) {
+  const route = ROUTES[id];
+  if (!route) return;
+  currentRoute = id;
+  document.querySelectorAll(".tab-section").forEach(s => s.classList.toggle("active", s.id === `tab-${route.section || id}`));
+  document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.group === route.group));
+  document.body.dataset.route = id;
+  if (!keepAddress) history.pushState(null, "", id === "home" ? location.pathname + location.search : `#/${id}`);
+  closeMenus();
+  renderSubnav();
+  updateUI();
+  routeShown();
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+
+// Adresse → écran (chargement, boutons Précédent / Suivant). Un lien de profil (#u=…) est traité par social.js,
+// et tout autre fragment (retour de connexion Discord) n'est pas à nous.
+function routeFromAddress() {
+  const m = /^#\/([a-z]+)$/.exec(location.hash);
+  if (!m && location.hash) return;
+  let id = m && ROUTES[m[1]] ? m[1] : "home";
+  if (id === "admin" && !adminIsAdmin()) id = "home";
+  if (id !== currentRoute) goTab(id, { keepAddress: true });
+}
+window.addEventListener("popstate", routeFromAddress);
+
+document.addEventListener("click", e => {
+  const go = e.target.closest("[data-go]");
+  if (go) return goTab(go.dataset.go);
+  if (e.target.closest("#btn-user")) {
+    const open = document.getElementById("user-menu").classList.toggle("hidden");
+    document.getElementById("btn-user").setAttribute("aria-expanded", String(!open));
+  } else if (e.target.closest("#btn-burger")) {
+    const open = document.querySelector(".navbar").classList.toggle("menu-open");
+    document.getElementById("btn-burger").setAttribute("aria-expanded", String(open));
+  } else if (!e.target.closest("#user-menu, #main-nav")) closeMenus();
 });
-function goTab(tab) { const b = document.querySelector(`.nav-btn[data-tab="${tab}"]`); if (b) b.click(); }
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenus(); });
 
 /* --- TIMER BOOSTER GRATUIT --- */
 let timerCalledAt = 0;
@@ -242,7 +319,7 @@ setInterval(() => {
   }
   const remaining = Math.max(0, state.nextFreePackAt - now);
   const pct = 100 - (remaining / FREE_PACK_INTERVAL_MS) * 100;
-  document.getElementById("timer-text").textContent = formatDuration(remaining);
+  document.querySelectorAll("[data-timer]").forEach(el => { el.textContent = formatDuration(remaining); });
   document.getElementById("timer-progress").style.width = `${pct}%`;
 }, 1000);
 
@@ -644,7 +721,7 @@ document.getElementById("btn-close-modal").addEventListener("click", closePackMo
 document.getElementById("btn-modal-x").addEventListener("click", closePackModal);
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePackModal(); });
 
-document.getElementById("btn-buy-pack").addEventListener("click", async () => {
+async function buyPack() {
   if (blocked()) return;
   if (serverMode()) { const r = await api("buy_pack"); if (r.ok) showToast("🛒 +1 Booster ajouté à ton inventaire !"); return; }
   if (state.coins < PACK_COST) return showToast("❌ Pas assez de pièces !");
@@ -652,10 +729,11 @@ document.getElementById("btn-buy-pack").addEventListener("click", async () => {
   state.packs += 1;
   saveState();
   showToast("🛒 +1 Booster ajouté à ton inventaire !");
-});
+}
+document.getElementById("btn-buy-pack").addEventListener("click", buyPack);
 
-document.getElementById("btn-daily").addEventListener("click", claimDaily);
-document.getElementById("btn-skip-timer").addEventListener("click", async () => {
+document.querySelectorAll("[data-daily]").forEach(b => b.addEventListener("click", claimDaily));
+async function skipTimer() {
   if (blocked()) return;
   if (serverMode()) { const r = await api("skip_timer"); if (r.ok) showToast("⚡ Booster instantané récupéré !"); return; }
   if (state.gems < SKIP_COST) return showToast("❌ Pas assez de gemmes !");
@@ -664,7 +742,8 @@ document.getElementById("btn-skip-timer").addEventListener("click", async () => 
   state.nextFreePackAt = Date.now() + FREE_PACK_INTERVAL_MS;
   saveState();
   showToast("⚡ Booster instantané récupéré !");
-});
+}
+document.getElementById("btn-skip-timer").addEventListener("click", skipTimer);
 
 /* --- SYSTÈME DE GRADATION --- */
 function rollGrade() {
@@ -1206,6 +1285,7 @@ function updateUI() {
   document.getElementById("coins-display").textContent = state.coins;
   document.getElementById("gems-display").textContent = state.gems;
   document.getElementById("pack-count").textContent = state.packs;
+  document.querySelectorAll("[data-packs]").forEach(el => { el.textContent = state.packs; });
 
   const uniqueOwned = Object.keys(state.collection).length;
   document.getElementById("nav-count").textContent = `${uniqueOwned}/${CARD_DATABASE.length}`;
@@ -1278,6 +1358,7 @@ function updateUI() {
   renderMyProgress(gradeMap);
   updateRecycleSlabsButton(dupSlabs);
   if (detailCardId) renderCardDetail();
+  if (typeof homeOnState === "function") homeOnState();
 }
 
 document.getElementById("filter-rarity").addEventListener("change", updateUI);
@@ -1326,24 +1407,27 @@ setInterval(loadCatalog, CATALOG_REFRESH_MS);
 
 const loginBtn = document.getElementById("btn-login");
 
+// Pseudo et photo du compte Discord, en haut à droite
+const discordName = () => currentUser?.user_metadata?.full_name || currentUser?.user_metadata?.name || "Joueur";
 function updateAuthUI() {
-  if (currentUser) {
-    const name = currentUser.user_metadata?.full_name || currentUser.user_metadata?.name || "Joueur";
-    loginBtn.textContent = `${name} • Déconnexion`;
-  } else {
-    loginBtn.textContent = "Connexion Discord";
-  }
+  loginBtn.classList.toggle("hidden", !!currentUser);
+  document.getElementById("btn-user").classList.toggle("hidden", !currentUser);
+  if (!currentUser) { closeMenus(); return; }
+  document.getElementById("user-name").textContent = discordName();
+  const photo = currentUser.user_metadata?.avatar_url;
+  document.getElementById("user-avatar").innerHTML = photo ? `<img src="${escapeHTML(photo)}" alt="">` : escapeHTML(discordName()[0].toUpperCase());
 }
 
-loginBtn.addEventListener("click", async () => {
-  if (currentUser) {
-    await sb.auth.signOut();
-    return;
-  }
-  await sb.auth.signInWithOAuth({
+function signIn() {
+  return sb.auth.signInWithOAuth({
     provider: "discord",
     options: { redirectTo: SITE_URL }
   });
+}
+loginBtn.addEventListener("click", signIn);
+document.addEventListener("click", e => {
+  if (e.target.closest("[data-login]")) signIn();
+  if (e.target.closest("#btn-logout, [data-logout]")) { closeMenus(); sb.auth.signOut(); }
 });
 
 /* --- LOADER : un compte connecté ne doit jamais voir (ni utiliser) un site vide pendant que sa sauvegarde arrive --- */
@@ -1426,6 +1510,7 @@ async function syncFromCloud() {
     ? (r.imported ? "☁️ Compte créé : ta progression a été importée !" : "☁️ Compte créé, bienvenue !")
     : "☁️ Sauvegarde en ligne chargée !");
   if (typeof announceDiscordBonus === "function") announceDiscordBonus(r.result && r.result.bonus);
+  routeShown();   // l'écran ouvert pendant la connexion affichait encore la version « invité »
 }
 
 sb.auth.onAuthStateChange((event, session) => {
@@ -1440,6 +1525,8 @@ sb.auth.onAuthStateChange((event, session) => {
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (_) {}
     updateUI();
     if (typeof gRound !== "undefined") { gRound = null; gBetState = null; renderGames(); renderBonusCard(); }
+    socialOnSignOut();
+    routeShown();
   }
   // setTimeout : évite d'appeler Supabase directement dans ce callback
   if (currentUser) setTimeout(syncFromCloud, 0);

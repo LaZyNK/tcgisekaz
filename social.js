@@ -38,9 +38,9 @@ const bannerStyle = key => {
 };
 const bannerClass = key => (key && !/^a\d{3}$/.test(key) ? "banner-" + key : "banner-default");
 
-const SOC = { tab: { quests: "quests", trade: "trades", profile: "me" }, quests: null, ach: null, trades: null, market: null, board: null, viewing: null, tp: null };
+const SOC = { quests: null, ach: null, trades: null, market: null, board: null, viewing: null, tp: null };
 const needLogin = () => { if (!serverMode()) { showToast(currentUser ? "☁️ Synchronisation en cours…" : "🔒 Connecte-toi avec Discord pour utiliser cette fonction."); return true; } return false; };
-const loginBox = what => `<div class="soc-login"><p>🔒 ${what} nécessite un compte en ligne.</p><p class="soc-muted">Connecte-toi avec Discord : ta progression d'invité sera importée et tu pourras profiter des quêtes, échanges, marché et profil public.</p></div>`;
+const loginBox = what => `<div class="soc-login"><p>🔒 ${what} nécessite un compte en ligne.</p><p class="soc-muted">Connecte-toi avec Discord : ta progression d'invité sera importée et tu pourras profiter des quêtes, échanges, marché et profil public.</p><button class="btn-primary" data-login>CONNEXION DISCORD</button></div>`;
 const gradeText = g => String(g);
 const bySlab = (a, b) => String(a.cardId).localeCompare(String(b.cardId)) || b.grade - a.grade || (b.isBlackLabel ? 1 : 0) - (a.isBlackLabel ? 1 : 0);
 const groupSlabs = list => {
@@ -76,10 +76,16 @@ function socialAfterSync(r) {
   else refreshQuestBadge();
 }
 function socialTabShown(tab) {
-  if (tab === "profile") { if (!SOC.fromHash) viewingName = null; SOC.fromHash = false; }
-  if (tab === "quests") renderQuests();
-  else if (tab === "trade") renderTrade();
+  if (tab === "profile" && !location.hash.startsWith("#u=")) viewingName = null;
+  if (tab === "quests" || tab === "achievements") { questSub = tab; renderQuests(); }
+  else if (tab === "trade" || tab === "trades") { tradeSub = tab; renderTrade(); }
   else if (tab === "profile") renderProfile();
+  else if (tab === "cosmetics") renderCosmetics();
+}
+// Rien du compte quitté ne reste affiché
+function socialOnSignOut() {
+  Object.assign(SOC, { quests: null, ach: null, trades: null, market: null, me: null });
+  applyCosmetics(); setTradeBadge(0); updateQuestBadge();
 }
 function setTradeBadge(n) { const b = document.getElementById("nav-trades"); b.textContent = n; b.classList.toggle("hidden", !n); }
 function updateQuestBadge() {
@@ -101,7 +107,7 @@ setInterval(() => { if (serverMode() && !document.hidden) api("sync", {}, { sile
 let questSub = "quests";
 async function renderQuests() {
   const root = document.getElementById("tab-quests");
-  if (!serverMode()) { root.innerHTML = `<h1 class="section-title">QUÊTES & SUCCÈS</h1>${loginBox("Les quêtes et les succès")}`; return; }
+  if (!serverMode()) { root.innerHTML = `<h1 class="section-title">QUÊTES & SUCCÈS</h1>${loginBox("Suivre les quêtes et les succès")}`; return; }
   const p = await api("progression_get", {}, { silent: true });
   if (p.ok) { SOC.quests = p.result.quests; SOC.ach = p.result.achievements; }
   updateQuestBadge();
@@ -128,11 +134,7 @@ function drawQuests() {
       <button class="btn-secondary soc-btn" data-claim-ach="${a.id}" ${a.done || !a.ready ? "disabled" : ""}>${a.done ? "Récupéré" : a.ready ? "RÉCUPÉRER" : "Verrouillé"}</button></div>`;
   const doneCount = ach.filter(x => x.done).length;
   root.innerHTML = `
-    <h1 class="section-title">QUÊTES & SUCCÈS</h1>
-    <div class="soc-subnav">
-      <button class="soc-pill ${questSub === "quests" ? "active" : ""}" data-qsub="quests">Quêtes</button>
-      <button class="soc-pill ${questSub === "ach" ? "active" : ""}" data-qsub="ach">Succès (${doneCount}/${ach.length})</button>
-    </div>
+    <h1 class="section-title">${questSub === "quests" ? "QUÊTES" : `SUCCÈS <span class="title-count">${doneCount}/${ach.length}</span>`}</h1>
     ${questSub === "quests" ? `
       <h3 class="soc-h">Quotidiennes <small class="soc-muted">renouvelées chaque jour à minuit (Paris)</small></h3>
       ${q.daily.map(qRow).join("")}
@@ -142,7 +144,6 @@ function drawQuests() {
 }
 document.getElementById("tab-quests").addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
-  if (t.dataset.qsub) { questSub = t.dataset.qsub; drawQuests(); return; }
   if (t.dataset.claimQuest) {
     const r = await api("claim_quest", { id: t.dataset.claimQuest });
     if (r.ok) { SOC.quests = r.result.quests; showToast("🎯 Quête terminée : " + money(r.result.reward.coins, r.result.reward.gems)); updateQuestBadge(); drawQuests(); }
@@ -156,8 +157,7 @@ document.getElementById("tab-quests").addEventListener("click", async e => {
   }
 });
 
-/* ====================== PROFIL & BOUTIQUE ====================== */
-let profSub = "profile";
+/* ====================== PROFIL & COSMÉTIQUES ====================== */
 let viewingName = null;           // pseudo d'un autre joueur (null = mon profil)
 let viewedProfile = null;
 
@@ -216,7 +216,7 @@ function profileCardHTML(p, mine) {
 async function renderProfile() {
   const root = document.getElementById("tab-profile");
   if (viewingName) { await renderOtherProfile(root); return; }
-  if (!serverMode()) { root.innerHTML = `<h1 class="section-title">PROFIL</h1>${loginBox("Le profil, la boutique de cosmétiques et le lien de partage")}`; return; }
+  if (!serverMode()) { root.innerHTML = `<h1 class="section-title">PROFIL</h1>${loginBox("Avoir un profil et un lien de partage")}`; return; }
   const r = await api("profile_get", {}, { silent: true });
   if (!r.ok) { root.innerHTML = `<h1 class="section-title">PROFIL</h1><p class="placeholder-text">❌ Impossible de charger ton profil.</p>`; return; }
   SOC.me = r.result.profile;
@@ -225,14 +225,8 @@ async function renderProfile() {
 function drawMyProfile() {
   const root = document.getElementById("tab-profile");
   const p = SOC.me;
-  const cos = state.cosmetics || { owned: {}, equipped: {}, labels: {} };
   root.innerHTML = `
     <h1 class="section-title">MON PROFIL</h1>
-    <div class="soc-subnav">
-      <button class="soc-pill ${profSub === "profile" ? "active" : ""}" data-psub="profile">Profil</button>
-      <button class="soc-pill ${profSub === "shop" ? "active" : ""}" data-psub="shop">Boutique & inventaire</button>
-    </div>
-    ${profSub === "profile" ? `
       ${profileCardHTML(p, true)}
       <div class="pf-edit">
         <h3 class="soc-h">Modifier mon profil</h3>
@@ -243,7 +237,13 @@ function drawMyProfile() {
         <label class="pf-check"><input type="checkbox" id="pf-public" ${p.is_public ? "checked" : ""}> Profil public (visible dans le classement et via ton lien)</label>
         <button id="pf-save" class="btn-primary">ENREGISTRER</button>
         <p class="soc-muted">Photo de profil : celle de ton compte Discord. Bannière, cadre et titre : équipe-les dans la boutique.</p>
-      </div>` : shopHTML(cos)}`;
+        <button class="btn-secondary" data-go="cosmetics">Mes cosmétiques</button>
+      </div>`;
+}
+function renderCosmetics() {
+  document.getElementById("tab-cosmetics").innerHTML = `<h1 class="section-title">COSMÉTIQUES</h1>${serverMode()
+    ? shopHTML(state.cosmetics || { owned: {}, equipped: {}, labels: {} })
+    : loginBox("Acheter et équiper des titres, cadres, bannières et dos de carte")}`;
 }
 function shopHTML(cos) {
   const owned = k => !!cos.owned[k];
@@ -294,15 +294,13 @@ function openProfileFromHash() {
   const m = /^#u=(.+)$/.exec(location.hash);
   if (!m) return;
   viewingName = decodeURIComponent(m[1]);
-  SOC.fromHash = true;
-  goTab("profile");
+  goTab("profile", { keepAddress: true });
 }
 window.addEventListener("hashchange", openProfileFromHash);
 
 document.getElementById("tab-profile").addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
-  if (t.hasAttribute("data-backme")) { viewingName = null; history.replaceState(null, "", location.pathname); renderProfile(); return; }
-  if (t.dataset.psub) { profSub = t.dataset.psub; drawMyProfile(); return; }
+  if (t.hasAttribute("data-backme")) { viewingName = null; history.replaceState(null, "", "#/profile"); renderProfile(); return; }
   if (t.dataset.copyLink) {
     try { await navigator.clipboard.writeText(t.dataset.copyLink); showToast("🔗 Lien copié !"); } catch (_) { showToast(t.dataset.copyLink); }
     return;
@@ -311,24 +309,26 @@ document.getElementById("tab-profile").addEventListener("click", async e => {
   if (t.id === "pf-save") {
     const r = await api("set_profile", { username: document.getElementById("pf-name").value.trim(), bio: document.getElementById("pf-bio").value, is_public: document.getElementById("pf-public").checked });
     if (r.ok) { SOC.me = r.result.profile; showToast("✅ Profil enregistré"); drawMyProfile(); }
-    return;
   }
+});
+document.getElementById("tab-cosmetics").addEventListener("click", async e => {
+  const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.buy) {
     const r = await api("buy_cosmetic", { id: t.dataset.buy });
-    if (r.ok) { showToast("🛍️ Objet acheté !"); drawMyProfile(); }
+    if (r.ok) { showToast("🛍️ Objet acheté !"); renderCosmetics(); }
     return;
   }
   if (t.hasAttribute("data-equip")) {
     const r = await api("equip", { slot: t.dataset.equip, id: t.dataset.id || null });
-    if (r.ok) { drawMyProfile(); showToast("✨ Équipé"); }
+    if (r.ok) { renderCosmetics(); showToast(t.dataset.id ? "✨ Équipé" : "Retiré"); }
   }
 });
 
 /* ====================== ÉCHANGES & MARCHÉ ====================== */
-let tradeSub = "market";
+let tradeSub = "trade";            // "trade" (marché public) ou "trades" (propositions entre joueurs)
 async function renderTrade() {
   const root = document.getElementById("tab-trade");
-  if (!serverMode()) { root.innerHTML = `<h1 class="section-title">ÉCHANGES & MARCHÉ</h1>${loginBox("Les échanges et le marché")}`; return; }
+  if (!serverMode()) { root.innerHTML = `<h1 class="section-title">ÉCHANGES & MARCHÉ</h1>${loginBox("Utiliser les échanges et le marché")}`; return; }
   root.innerHTML = `<h1 class="section-title">ÉCHANGES & MARCHÉ</h1><p class="placeholder-text">Chargement…</p>`;
   const hub = await api("trade_hub", {}, { silent: true });
   if (hub.ok) { SOC.trades = hub.result.trades; setTradeBadge(hub.result.trades.incoming.length); SOC.market = hub.result.market; }
@@ -365,7 +365,7 @@ function drawTrade() {
   if (!t || !m) { root.innerHTML = `<h1 class="section-title">ÉCHANGES & MARCHÉ</h1><p class="placeholder-text">❌ Chargement impossible.</p>`; return; }
   const nIn = t.incoming.length;
   let body = "";
-  if (tradeSub === "market") {
+  if (tradeSub === "trade") {
     const filt = SOC.mkFilter || "all";
     const rows = m.listings.filter(l => filt === "all" || l.kind === filt);
     body = `
@@ -385,16 +385,12 @@ function drawTrade() {
       <h3 class="soc-h">Propositions envoyées (${t.outgoing.length})</h3>${t.outgoing.length ? t.outgoing.map(x => tradeRow(x, "out")).join("") : `<p class="soc-muted">Aucune proposition en cours.</p>`}
       <h3 class="soc-h">Historique</h3>${t.history.length ? t.history.map(x => tradeRow(x, "h")).join("") : `<p class="soc-muted">Rien pour l'instant.</p>`}`;
   }
-  root.innerHTML = `<h1 class="section-title">ÉCHANGES & MARCHÉ</h1>
-    <div class="soc-subnav">
-      <button class="soc-pill ${tradeSub === "market" ? "active" : ""}" data-tsub="market">Marché public</button>
-      <button class="soc-pill ${tradeSub === "trades" ? "active" : ""}" data-tsub="trades">Échanges ${nIn ? `<span class="badge">${nIn}</span>` : ""}</button>
-    </div>${body}`;
+  root.innerHTML = `<h1 class="section-title">${tradeSub === "trade" ? "MARCHÉ PUBLIC" : "ÉCHANGES"}</h1>${nIn && tradeSub === "trade"
+    ? `<p class="section-subtitle"><button class="btn-secondary" data-go="trades">🤝 ${nIn} proposition${nIn > 1 ? "s" : ""} d'échange à voir</button></p>` : ""}${body}`;
 }
 document.getElementById("tab-trade").addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
   const d = t.dataset;
-  if (d.tsub) { tradeSub = d.tsub; drawTrade(); return; }
   if (d.mkFilter) { SOC.mkFilter = d.mkFilter; drawTrade(); return; }
   if (t.hasAttribute("data-trade-new")) { openTradeModal(""); return; }
   if (t.hasAttribute("data-mk-sell")) { openSellModal(); return; }
@@ -494,7 +490,7 @@ async function modalClick(e) {
     if (t.hasAttribute("data-tp-send")) {
       const pack = x => ({ cards: x.cards, slabs: [...x.slabs] });
       const r = await api("trade_propose", { to: tp.theirs.username, offer: pack(tp.offer), want: pack(tp.want) });
-      if (r.ok) { showToast("📨 Proposition envoyée !"); closeSocModal(); tradeSub = "trades"; goTab("trade"); renderTrade(); }
+      if (r.ok) { showToast("📨 Proposition envoyée !"); closeSocModal(); goTab("trades"); }
       return;
     }
   }

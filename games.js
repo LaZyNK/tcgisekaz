@@ -198,7 +198,6 @@ document.addEventListener("click", e => {
   else if (t.dataset.pick !== undefined) startBet(Number(t.dataset.pick));
   else if (t.dataset.again) { gBetState = null; renderGames(); }
 });
-document.querySelectorAll('.nav-btn[data-tab="games"]').forEach(b => b.addEventListener("click", renderGames));
 renderGames();
 
 
@@ -209,7 +208,7 @@ function renderBonusCard() {
   if (!el) return;
   const logged = !!currentUser;
   const rowLogin = `<div class="bonus-row"><div><strong>Se connecter avec Discord</strong><span>+🪙 ${DISCORD_BONUS} +💎 ${DISCORD_GEMS} • une seule fois</span></div>
-    ${state.discordBonus ? '<em class="bonus-done">✅ Récupéré</em>' : '<em class="bonus-todo">Utilise le bouton Connexion en haut</em>'}</div>`;
+    ${state.discordBonus ? '<em class="bonus-done">✅ Récupéré</em>' : '<em class="bonus-todo">Pas encore connecté</em>'}</div>`;
   let action;
   if (state.serverBonus) action = '<em class="bonus-done">✅ Récupéré</em>';
   else action = `<div class="bonus-actions">
