@@ -5,7 +5,7 @@ export type Rarity = (typeof RARITIES)[number];
 
 export const COSMETIC_SLOTS = ["frame", "cardback", "banner", "title"] as const;
 export type CosmeticSlot = (typeof COSMETIC_SLOTS)[number];
-export type CosmeticOrigin = "shop" | "achievement" | "monthly_champion";
+export type CosmeticOrigin = "shop" | "achievement" | "monthly_champion" | "draw";
 
 export type BonusKind = "discord_login" | "server_join";
 

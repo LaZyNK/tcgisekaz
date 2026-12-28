@@ -5,6 +5,7 @@ export const STARTING_PACKS = 2;
 export const FREE_PACK_INTERVAL_MS = 30 * 60 * 1000;
 export const PACK_COST_COINS = 150;
 export const SKIP_TIMER_COST_GEMS = 25;
+export const BANNER_DRAW_COST_COINS = 100;
 
 export const DAILY_BASE_COINS = 100;
 export const DAILY_STREAK_STEP_COINS = 25;

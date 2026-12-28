@@ -1,7 +1,10 @@
+import { BANNER_DRAW_COST_COINS } from "../config/economy.ts";
 import type { ActionHandler } from "../core/context.ts";
 import { fail } from "../core/errors.ts";
+import { bannerCardId } from "../domain/banners.ts";
 import { COSMETIC_SLOTS, type CosmeticSlot } from "../domain/enums.ts";
-import { equipCosmetic, findCosmetic, grantCosmetic, ownsCosmetic, unequipSlot } from "../repositories/cosmetics.ts";
+import { drawableBanners, equipCosmetic, findCosmetic, grantCosmetic, ownsCosmetic, unequipSlot } from "../repositories/cosmetics.ts";
+import { pick } from "../utils/random.ts";
 import { text } from "../utils/validation.ts";
 
 export const buyCosmetic: ActionHandler = async ({ db, player, body }) => {
@@ -13,6 +16,19 @@ export const buyCosmetic: ActionHandler = async ({ db, player, body }) => {
   player.gems -= item.price;
   await grantCosmetic(db, player.id, id);
   return { id };
+};
+
+/** Wins one of the drawn banners the player does not have yet, all equally likely: a draw never gives a duplicate. */
+export const drawBanner: ActionHandler = async ({ db, player, reveal }) => {
+  const missing = await drawableBanners(db, player.id);
+  if (!missing.length) fail("already", "Tu as déjà toutes les bannières du tirage !");
+  if (player.coins < BANNER_DRAW_COST_COINS) fail("no_coins", `Il faut 🪙 ${BANNER_DRAW_COST_COINS} pour un tirage.`);
+  const id = pick(missing);
+  player.coins -= BANNER_DRAW_COST_COINS;
+  await grantCosmetic(db, player.id, id);
+  const card = bannerCardId(id.split(":")[1]);
+  if (card) reveal([card]);
+  return { id, left: missing.length - 1 };
 };
 
 /** Equips an owned cosmetic in its slot, or empties the slot when no id is given. */

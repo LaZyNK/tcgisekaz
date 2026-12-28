@@ -4,7 +4,7 @@ import { imageUrls } from "../repositories/card-images.ts";
 import { loadCosmetics } from "../repositories/cosmetics.ts";
 
 /**
- * The images the browser may display after a request: the cards the player holds, the cards the action showed them
+ * The images the browser may display after a request: the cards the player holds (their banners included), the cards the action showed them
  * (market, trades, profiles: `revealed`) and the banners sold in the shop, which are previewed to everyone.
  */
 export async function visibleImages(db: Db, playerId: string, revealed: Iterable<string>): Promise<Record<string, string>> {

@@ -1,7 +1,7 @@
 import { type ActionHandler, readOnly } from "../core/context.ts";
 import { adminActions } from "./admin.ts";
 import { claimDiscordBonus, claimServerBonus } from "./bonuses.ts";
-import { buyCosmetic, equip } from "./cosmetics.ts";
+import { buyCosmetic, drawBanner, equip } from "./cosmetics.ts";
 import { grade, recycle } from "./grading.ts";
 import { marketBrowse, marketBuy, marketCancel, marketList } from "./market.ts";
 import { bet, gameAnswer, gameStart } from "./minigames.ts";
@@ -33,6 +33,7 @@ export const actions: Record<string, ActionHandler> = {
   quests_get: readOnly(questsGet),
   claim_quest: claimQuest,
   buy_cosmetic: buyCosmetic,
+  draw_banner: drawBanner,
   equip,
   set_profile: setProfile,
   profile_get: readOnly(profileGet),
