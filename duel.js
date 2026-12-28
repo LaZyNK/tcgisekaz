@@ -126,7 +126,7 @@ function drawDuel() {
     <span class="d-ph" title="Points Héroïques">Ph ${Array.from({ length: DUEL.PH_MAX }, (_, i) => `<i class="${i < s.ph ? "on" : ""}"></i>`).join("")}</span></div>`;
   const ready = mine && duelAttackers(duel).length > 0;
   root.innerHTML = `
-    <div class="duel-bar"><span class="tag-test">En test</span><span>Tour ${duel.count} · ${mine ? "à toi" : duel.winner === null ? "à l'ordinateur" : "terminé"}</span>
+    <div class="duel-bar"><span class="tag-test">En test</span><span>Tour ${duel.count} · ${mine ? "à toi" : duel.winner === null ? "ordinateur" : "terminé"}</span>
       <button class="btn-secondary soc-btn" data-duel="new">Recommencer</button><button class="btn-secondary soc-btn" data-go="play">Quitter</button></div>
     <div class="duel-stage">
       <div class="d-cover c1"></div><div class="d-cover c2"></div><div class="d-cover c3"></div><div class="d-cover c4"></div><div class="d-cover c5"></div><div class="d-line"></div>
