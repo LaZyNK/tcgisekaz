@@ -22,9 +22,6 @@
   --border-subtle: rgba(214, 48, 56, 0.28);
   --accent-cyan: #38bdf8;
 
-  --sg-fill: #0e0b0e;
-  --sg-line: #181318;
-
   --font-display: 'Oswald', 'Arial Narrow', Impact, sans-serif;
   --font-ui: 'Barlow Semi Condensed', 'Segoe UI', system-ui, sans-serif;
 }
@@ -40,15 +37,7 @@ body {
   font-weight: 600;
   font-size: 1.06rem;
   line-height: 1.4;
-  background-color: var(--sg-fill);
-  /* Motif de vagues japonaises (seigaiha) */
-  background-image:
-    radial-gradient(circle at 100% 150%, var(--sg-fill) 24%, var(--sg-line) 24%, var(--sg-line) 28%, var(--sg-fill) 28%, var(--sg-fill) 36%, var(--sg-line) 36%, var(--sg-line) 40%, transparent 40%, transparent),
-    radial-gradient(circle at 0 150%, var(--sg-fill) 24%, var(--sg-line) 24%, var(--sg-line) 28%, var(--sg-fill) 28%, var(--sg-fill) 36%, var(--sg-line) 36%, var(--sg-line) 40%, transparent 40%, transparent),
-    radial-gradient(circle at 50% 100%, var(--sg-line) 10%, var(--sg-fill) 10%, var(--sg-fill) 23%, var(--sg-line) 23%, var(--sg-line) 30%, var(--sg-fill) 30%, var(--sg-fill) 43%, var(--sg-line) 43%, var(--sg-line) 50%, var(--sg-fill) 50%, var(--sg-fill) 63%, var(--sg-line) 63%, var(--sg-line) 71%, transparent 71%, transparent),
-    radial-gradient(circle at 100% 50%, var(--sg-line) 5%, var(--sg-fill) 5%, var(--sg-fill) 15%, var(--sg-line) 15%, var(--sg-line) 20%, var(--sg-fill) 20%, var(--sg-fill) 29%, var(--sg-line) 29%, var(--sg-line) 34%, var(--sg-fill) 34%, var(--sg-fill) 44%, var(--sg-line) 44%, var(--sg-line) 49%, transparent 49%, transparent),
-    radial-gradient(circle at 0 50%, var(--sg-line) 5%, var(--sg-fill) 5%, var(--sg-fill) 15%, var(--sg-line) 15%, var(--sg-line) 20%, var(--sg-fill) 20%, var(--sg-fill) 29%, var(--sg-line) 29%, var(--sg-line) 34%, var(--sg-fill) 34%, var(--sg-fill) 44%, var(--sg-line) 44%, var(--sg-line) 49%, transparent 49%, transparent);
-  background-size: 96px 48px;
+  background-color: var(--ink);
 }
 
 /* Voile sombre : bords noirs, lueur rouge discrète au centre */
