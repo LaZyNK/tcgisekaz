@@ -8,15 +8,15 @@ const SOCIAL_LINKS = { discord: DISCORD_INVITE, x: "", youtube: "https://www.you
 const SOCIAL_NAMES = { discord: "Discord", x: "X", youtube: "YouTube", twitch: "Twitch" };
 
 /* Actualités, de la plus récente à la plus ancienne : uniquement de vraies annonces.
-   { tag, date (AAAA-MM-JJ, ou null), title, text, image, fit ("contain" pour un objet détouré), go (écran à ouvrir), action } */
+   { tag, date (AAAA-MM-JJ, ou null), title, text, image, pos (hauteur du cadrage, "50%" par défaut), go (écran à ouvrir), action } */
 const NEWS = [
-  { tag: "Mise à jour", date: "2026-12-28", title: "L'édition Chibi est là", text: "Une nouvelle édition à ouvrir, avec des duos secrets. Le Cartodex passe à 173 cartes.", image: "assets/boosters/chibi.webp", fit: "contain", go: "boosters", action: "Ouvrir un booster" },
-  { tag: "En test", date: null, title: "Le duel arrive en prototype", text: "Essaie le terrain contre l'ordinateur. Les règles vont encore bouger.", image: "assets/refonte/terrain-apercu.jpg", go: "play", action: "Essayer le duel" },
-  { tag: "Chaque mois", date: null, title: "Classement des cartes gradées", text: "Les 10 premiers du mois gagnent des pièces et des diamants.", image: "assets/boosters/isekaz.webp", fit: "contain", go: "leaderboard", action: "Voir le classement" },
+  { tag: "Mise à jour", date: "2026-12-28", title: "L'édition Chibi est là", text: "Une nouvelle édition à ouvrir, avec des duos secrets. Le Cartodex passe à 173 cartes.", image: "assets/refonte/actu-chibi.jpg", pos: "24%", go: "boosters", action: "Ouvrir un booster" },
+  { tag: "En test", date: null, title: "Le duel arrive en prototype", text: "Essaie le terrain contre l'ordinateur. Les règles vont encore bouger.", image: "assets/refonte/actu-duel.jpg", go: "play", action: "Essayer le duel" },
+  { tag: "Chaque mois", date: null, title: "Classement des cartes gradées", text: "Les 10 premiers du mois gagnent des pièces et des diamants.", image: "assets/refonte/actu-classement.jpg", pos: "42%", go: "leaderboard", action: "Voir le classement" },
 ];
 const newsDate = iso => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" }) : "");
 const newsHTML = n => `<article class="news-card">
-    <div class="news-img ${n.fit || ""}" style="background-image:url('${n.image}')"><span class="news-tag">${n.tag}</span></div>
+    <div class="news-img" style="background-image:url('${n.image}');background-position:center ${n.pos || "50%"}"><span class="news-tag">${n.tag}</span></div>
     <div class="news-text"><time>${newsDate(n.date)}</time><h3>${n.title}</h3><p>${n.text}</p><button class="link-more" data-go="${n.go}">${n.action}</button></div>
   </article>`;
 

@@ -212,7 +212,6 @@ body[data-route=home] .container { padding-top: 0; }
 .news-card { display: flex; flex-direction: column; min-width: 0; }
 .news-row.all .news-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0.8rem; }
 .news-img { position: relative; height: 112px; border-radius: 5px; background: #2a0c13 center / cover no-repeat; }
-.news-img.contain { background-size: auto 150%; background-position: center 30%; background-color: #4a0f1a; }
 .news-row.all .news-img { height: 170px; }
 .news-tag { position: absolute; left: 0; bottom: -9px; padding: 0.1rem 0.6rem; border-radius: 3px; background: var(--crimson); color: #fff; font-size: 0.85rem; font-weight: 700; }
 .news-text { display: flex; flex-direction: column; align-items: flex-start; flex: 1; padding-top: 0.4rem; }
