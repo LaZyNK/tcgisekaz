@@ -1,41 +1,51 @@
 /* =====================================================================
    TCG ISEKAZ — moteur du duel (PROTOTYPE EN TEST)
    Règles seules : aucun affichage, aucun appel au serveur, rien n'est gagné ni enregistré.
-   Les règles marquées [image] viennent du terrain annoté ; les autres sont provisoires, en attendant une décision.
+   Base : Legends of Runeterra (manches, jeton d'attaque, actions en alternance, bloqueurs).
+   [image] = règle du terrain annoté, propre à TCG Isekaz ; [provisoire] = choix à confirmer.
    ===================================================================== */
 const DUEL = {
-  PV: 20,            // [image]
-  FIELD: 3,          // [image] cartes actives au maximum
-  BENCH: 4,          // provisoire : l'image montre 4 cartes sur le banc, sans dire si c'est un maximum
-  HAND: 7,           // provisoire
-  START_HAND: 4,     // provisoire
-  DECK: 20,          // provisoire
-  MANA_MAX: 10,      // provisoire : +1 par tour
-  PH_MAX: 3,         // provisoire : une carte héroïque coûte 1 à 3 Ph [image]
-  HEROES: 3,         // provisoire : cartes héroïques emportées, à part du deck
+  PV: 20,
+  FIELD: 3,          // [image] cartes actives (attaquantes ou bloqueuses) au maximum par combat
+  BENCH: 6,
+  HAND: 10,
+  START_HAND: 4,
+  DECK: 40,
+  SPELLS: 10,        // [provisoire] magies dans le deck, le reste en unités
+  MANA_MAX: 10,
+  SPELL_MANA: 3,     // mana non dépensé, gardé pour les magies
+  PH_MAX: 3,         // [image] une carte héroïque coûte 1 à 3 Ph
+  HEROES: 3,         // [provisoire] cartes héroïques emportées, à part du deck
 };
 
 // Magies de test : le catalogue ne contient aucune carte Magie
 const DUEL_SPELLS = [
   { key: "bolt",  name: "Éclair rouge",      emoji: "⚡", cost: 2, target: "enemy", text: "3 dégâts à une carte ennemie" },
-  { key: "rage",  name: "Souffle de guerre", emoji: "🔥", cost: 2, target: "ally",  text: "+2/+2 à une carte active pour ce tour" },
+  { key: "rage",  name: "Souffle de guerre", emoji: "🔥", cost: 2, target: "ally",  text: "+2/+2 à une de tes cartes pour la manche" },
   { key: "heal",  name: "Eau du sanctuaire", emoji: "💧", cost: 2, target: null,    text: "Rend 4 PV" },
-  { key: "draw",  name: "Parchemin oublié",  emoji: "📜", cost: 3, target: null,    text: "Pioche 2 cartes" },
+  { key: "draw",  name: "Parchemin oublié",  emoji: "📜", cost: 4, target: null,    text: "Pioche 2 cartes" },
+];
+// Héroïques de test, pour les joueurs qui n'ont pas encore découvert assez de secrètes
+const DUEL_TEST_HEROES = [
+  { name: "Héros d'essai I",   emoji: "🗡️", cost: 1, atk: 4, def: 4 },
+  { name: "Héros d'essai II",  emoji: "🛡️", cost: 2, atk: 5, def: 5 },
+  { name: "Héros d'essai III", emoji: "👑", cost: 3, atk: 6, def: 6 },
 ];
 
-/* Valeurs provisoires d'une carte du catalogue, calculées depuis sa rareté et son numéro (toujours les mêmes).
-   Ultra rares et secrètes sont héroïques : elles s'invoquent avec des Ph. */
+/* Valeurs [provisoires] d'une carte du catalogue, calculées depuis sa rareté et son numéro (toujours les mêmes).
+   Seules les secrètes sont héroïques : elles s'invoquent avec des Ph. */
 function duelStats(card) {
   const h = (Number(card.id) * 37 + 11) % 97;
-  const heroic = card.rarity === "UR" || card.rarity === "SEC";
-  const cost = { C: 1 + h % 2, UC: 2 + h % 2, R: 3 + h % 3, UR: 1 + h % 2, SEC: 3 }[card.rarity];
+  const heroic = card.rarity === "SEC";
+  const cost = { C: 1 + h % 2, UC: 2 + h % 2, R: 3 + h % 3, UR: 6 + h % 3, SEC: 1 + h % 3 }[card.rarity];
   const total = heroic ? 6 + cost * 2 : 1 + cost * 2;
   const atk = Math.min(total - 1, Math.max(1, Math.round(total * (0.35 + (h % 4) * 0.1))));
   return { heroic, cost, atk, def: total - atk };
 }
 
 let duelUid = 0;
-const duelUnit = card => ({ uid: ++duelUid, kind: "unit", cardId: card.id, name: card.name, ...duelStats(card), dmg: 0, tAtk: 0, tDef: 0, ready: false });
+const duelUnit = card => ({ uid: ++duelUid, kind: "unit", cardId: card.id, name: card.name, ...duelStats(card), dmg: 0, tAtk: 0, tDef: 0 });
+const duelTestHero = h => ({ uid: ++duelUid, kind: "unit", heroic: true, ...h, dmg: 0, tAtk: 0, tDef: 0 });
 const duelSpell = spell => ({ uid: ++duelUid, kind: "spell", ...spell });
 const duelAtk = u => u.atk + u.tAtk;
 const duelDef = u => u.def + u.tDef - u.dmg;      // ce qu'il reste avant la destruction
@@ -46,222 +56,332 @@ function duelShuffle(list, rng) {
   return a;
 }
 
-/* pool : cartes utilisables par ce joueur. 14 unités + 6 magies ; les héroïques sont à part. */
+/* pool : cartes utilisables par ce joueur. Les héroïques sont à part du deck. */
 function duelSide(name, pool, rng) {
   const units = duelShuffle(pool.filter(c => !duelStats(c).heroic), rng);
   const heroes = duelShuffle(pool.filter(c => duelStats(c).heroic), rng).slice(0, DUEL.HEROES).map(duelUnit);
+  for (const h of DUEL_TEST_HEROES) if (heroes.length < DUEL.HEROES) heroes.push(duelTestHero(h));
   const deck = [];
-  for (let i = 0; i < DUEL.DECK - 6; i++) deck.push(duelUnit(units[i % units.length]));
-  for (let i = 0; i < 6; i++) deck.push(duelSpell(DUEL_SPELLS[i % DUEL_SPELLS.length]));
-  return { name, pv: DUEL.PV, mana: 0, manaMax: 0, ph: 0, deck: duelShuffle(deck, rng), hand: [], bench: [], field: Array(DUEL.FIELD).fill(null), heroes };
+  for (let i = 0; i < DUEL.DECK - DUEL.SPELLS; i++) deck.push(duelUnit(units[i % units.length]));
+  for (let i = 0; i < DUEL.SPELLS; i++) deck.push(duelSpell(DUEL_SPELLS[i % DUEL_SPELLS.length]));
+  return { name, pv: DUEL.PV, mana: 0, manaMax: 0, spellMana: 0, ph: 0, deck: duelShuffle(deck, rng), hand: [], bench: [], field: Array(DUEL.FIELD).fill(null), heroes };
 }
 
+/* token : joueur qui peut attaquer pendant la manche ; active : joueur qui doit agir.
+   combat : null, "declare" (attaquants en préparation), "block" (le défenseur choisit), "ready" (prêt à frapper). */
 function duelNew({ pools, names = ["Toi", "Ordinateur"], first = 0, rng = Math.random }) {
-  const g = { sides: [0, 1].map(i => duelSide(names[i], pools[i], rng)), turn: first, count: 1, attacked: false, winner: null, log: [] };
+  const g = { sides: [0, 1].map(i => duelSide(names[i], pools[i], rng)), rng, round: 0, token: 1 - first, active: first, passes: 0, attacked: false, combat: null, mulligan: true, winner: null, log: [] };
   g.sides.forEach(s => { s.hand = s.deck.splice(0, DUEL.START_HAND); });
-  g.sides[1 - first].manaMax = 1;   // provisoire : le second joueur a 1 mana d'avance, sinon commencer fait gagner 2 parties sur 3
-  duelLog(g, `${g.sides[first].name} commence.`);
-  duelBeginTurn(g);
   return g;
 }
 
-const duelLog = (g, text) => { g.log.unshift({ turn: g.count, text }); };
+const duelLog = (g, text) => { g.log.unshift({ turn: g.round, text }); };
 const duelFail = error => ({ ok: false, error });
 const DUEL_OK = { ok: true };
+const duelBusy = g => (g.winner !== null ? "Le duel est terminé." : g.mulligan ? "Choisis d'abord ta main de départ." : null);
+
+// Main de départ : chaque joueur échange les cartes voulues (listes d'uid), puis la première manche commence
+function duelMulligan(g, swaps) {
+  if (!g.mulligan) return duelFail("La main de départ est déjà choisie.");
+  g.sides.forEach((s, i) => {
+    const out = s.hand.filter(c => swaps[i].includes(c.uid));
+    s.hand = s.hand.filter(c => !out.includes(c)).concat(s.deck.splice(0, out.length));
+    s.deck = duelShuffle(s.deck.concat(out), g.rng);
+  });
+  g.mulligan = false;
+  duelNextRound(g);
+  return DUEL_OK;
+}
 
 function duelHurt(g, i, amount) {
   const s = g.sides[i];
   s.pv = Math.max(0, s.pv - amount);
-  if (s.pv === 0 && g.winner === null) { g.winner = 1 - i; duelLog(g, `${g.sides[1 - i].name} gagne le duel.`); }
+  if (s.pv === 0) duelWin(g, 1 - i);
+}
+function duelWin(g, i) {
+  if (g.winner !== null) return;
+  g.winner = i;
+  duelLog(g, `${g.sides[i].name} : victoire.`);
 }
 
 function duelDraw(g, i, n = 1) {
   const s = g.sides[i];
   for (let k = 0; k < n && g.winner === null; k++) {
     const c = s.deck.shift();
-    if (!c) { duelLog(g, `${s.name} : deck vide, 1 PV perdu.`); duelHurt(g, i, 1); }
+    if (!c) { duelLog(g, `${s.name} : plus aucune carte à piocher.`); duelWin(g, 1 - i); }
     else if (s.hand.length >= DUEL.HAND) duelLog(g, `${s.name} : main pleine, ${c.name} est défaussée.`);
     else s.hand.push(c);
   }
 }
 
-function duelBeginTurn(g) {
-  const s = g.sides[g.turn];
-  s.manaMax = Math.min(DUEL.MANA_MAX, s.manaMax + 1);
-  s.mana = s.manaMax;
-  s.field.forEach(u => { if (u) u.ready = true; });
+function duelNextRound(g) {
+  g.sides.forEach(s => {
+    // Fin des bonus de la manche ; une carte qui ne tenait que grâce à eux garde 1 DEF
+    s.bench.forEach(u => { u.tAtk = 0; u.tDef = 0; u.dmg = Math.min(u.dmg, u.def - 1); });
+    s.spellMana = Math.min(DUEL.SPELL_MANA, s.spellMana + s.mana);
+    s.manaMax = Math.min(DUEL.MANA_MAX, s.manaMax + 1);
+    s.mana = s.manaMax;
+  });
+  g.round++;
+  g.token = 1 - g.token;
+  g.active = g.token;
+  g.passes = 0;
   g.attacked = false;
-  duelDraw(g, g.turn);
+  duelLog(g, `Manche ${g.round} : jeton d'attaque pour ${g.sides[g.token].name}.`);
+  duelDraw(g, g.token);
+  duelDraw(g, 1 - g.token);
 }
 
-function duelEndTurn(g) {
-  if (g.winner !== null) return duelFail("Le duel est terminé.");
-  // Fin des bonus temporaires [image] ; une carte qui ne tenait que grâce à eux garde 1 DEF
-  g.sides.forEach(s => s.field.forEach(u => {
-    if (!u) return;
-    u.tAtk = 0; u.tDef = 0;
-    u.dmg = Math.min(u.dmg, u.def - 1);
-  }));
-  g.turn = 1 - g.turn;
-  g.count++;
-  duelBeginTurn(g);
+// Une action jouée hors combat donne la main à l'adversaire
+function duelHandOver(g) { g.passes = 0; g.active = 1 - g.active; }
+
+function duelPass(g) {
+  if (duelBusy(g)) return duelFail(duelBusy(g));
+  if (g.combat) return duelFail("Termine d'abord le combat.");
+  duelLog(g, `${g.sides[g.active].name} : passe.`);
+  g.passes++;
+  g.active = 1 - g.active;
+  if (g.passes >= 2) duelNextRound(g);
   return DUEL_OK;
 }
 
-const duelBusy = g => (g.winner !== null ? "Le duel est terminé." : null);
+const duelBudget = (s, c) => s.mana + (c.kind === "spell" ? s.spellMana : 0);
+function duelCanPlay(g, i, c) {
+  const s = g.sides[i];
+  if (duelBusy(g) || g.active !== i || duelBudget(s, c) < c.cost) return false;
+  if (c.kind === "unit") return !g.combat && s.bench.length < DUEL.BENCH;
+  if (c.target) return duelUnits(g.sides[c.target === "enemy" ? 1 - i : i]).length > 0;
+  return true;
+}
+const duelUnits = s => [...s.field.filter(Boolean), ...s.bench];
 
-// Main → banc. Une unité paie son mana ici ; une magie est posée gratuitement et se paie quand on la lance.
-function duelToBench(g, uid) {
-  const s = g.sides[g.turn], i = s.hand.findIndex(c => c.uid === uid), c = s.hand[i];
+// Unité : main → banc
+function duelPlayUnit(g, uid) {
+  const s = g.sides[g.active], c = s.hand.find(x => x.uid === uid);
   if (duelBusy(g)) return duelFail(duelBusy(g));
-  if (!c) return duelFail("Cette carte n'est plus dans la main.");
+  if (!c || c.kind !== "unit") return duelFail("Cette carte n'est plus dans la main.");
+  if (g.combat) return duelFail("Pas d'unité pendant un combat, seulement des magies.");
   if (s.bench.length >= DUEL.BENCH) return duelFail("Ton banc est plein.");
-  if (c.kind === "unit" && s.mana < c.cost) return duelFail(`Il faut ${c.cost} de mana (tu en as ${s.mana}).`);
-  if (c.kind === "unit") s.mana -= c.cost;
-  s.hand.splice(i, 1);
+  if (s.mana < c.cost) return duelFail(`Il faut ${c.cost} de mana (tu en as ${s.mana}).`);
+  s.mana -= c.cost;
+  s.hand.splice(s.hand.indexOf(c), 1);
   s.bench.push(c);
-  duelLog(g, `${s.name} pose ${c.name} sur le banc.`);
+  duelLog(g, `${s.name} : ${c.name} arrive sur le banc.`);
+  duelHandOver(g);
   return DUEL_OK;
 }
 
-// Banc → terrain, gratuit ; la carte attaque à partir du tour suivant
-function duelToField(g, uid, slot) {
-  const s = g.sides[g.turn], i = s.bench.findIndex(c => c.uid === uid), c = s.bench[i];
-  if (duelBusy(g)) return duelFail(duelBusy(g));
-  if (!c || c.kind !== "unit") return duelFail("Choisis une unité du banc.");
-  if (!(slot in s.field) || s.field[slot]) return duelFail("Cet emplacement est pris.");
-  s.bench.splice(i, 1);
-  c.ready = false;
-  s.field[slot] = c;
-  duelLog(g, `${s.name} envoie ${c.name} sur le terrain.`);
-  return DUEL_OK;
-}
-
-// Carte héroïque : payée en Ph [image], elle peut attaquer tout de suite (provisoire)
-function duelSummon(g, uid, slot) {
-  const s = g.sides[g.turn], i = s.heroes.findIndex(c => c.uid === uid), c = s.heroes[i];
+// Carte héroïque : payée en Ph [image], elle arrive sur le banc
+function duelSummon(g, uid) {
+  const s = g.sides[g.active], c = s.heroes.find(x => x.uid === uid);
   if (duelBusy(g)) return duelFail(duelBusy(g));
   if (!c) return duelFail("Cette carte héroïque a déjà été invoquée.");
-  if (s.ph < c.cost) return duelFail(`Il faut ${c.cost} Ph (tu en as ${s.ph}).`);
-  if (!(slot in s.field) || s.field[slot]) return duelFail("Cet emplacement est pris.");
+  if (g.combat) return duelFail("Pas d'invocation pendant un combat.");
+  if (s.ph < c.cost) return duelFail(`Il faut ${c.cost} Ph pour ${c.name}. Bats des cartes ennemies pour en gagner.`);
+  if (s.bench.length >= DUEL.BENCH) return duelFail("Ton banc est plein.");
   s.ph -= c.cost;
-  s.heroes.splice(i, 1);
-  c.ready = true;
-  s.field[slot] = c;
-  duelLog(g, `${s.name} invoque ${c.name} (${c.cost} Ph).`);
+  s.heroes.splice(s.heroes.indexOf(c), 1);
+  s.bench.push(c);
+  duelLog(g, `${s.name} : ${c.name} est invoquée (${c.cost} Ph).`);
+  duelHandOver(g);
   return DUEL_OK;
 }
 
-// Sacrifice [image] : l'ATK et la DEF de la carte du banc s'ajoutent à une carte active pour le tour, puis elle est détruite
-function duelSacrifice(g, uid, slot) {
-  const s = g.sides[g.turn], i = s.bench.findIndex(c => c.uid === uid), c = s.bench[i], target = s.field[slot];
+// Magie : effet immédiat. Pendant un combat, le joueur garde la main pour finir ses choix [provisoire]
+function duelCast(g, uid, targetUid = null) {
+  const s = g.sides[g.active], foe = g.sides[1 - g.active], c = s.hand.find(x => x.uid === uid);
   if (duelBusy(g)) return duelFail(duelBusy(g));
-  if (!c || c.kind !== "unit") return duelFail("Seule une unité du banc peut être sacrifiée.");
-  if (!target) return duelFail("Choisis une de tes cartes actives.");
-  s.bench.splice(i, 1);
-  target.tAtk += c.atk;
-  target.tDef += c.def;
-  duelLog(g, `${s.name} sacrifie ${c.name} : ${target.name} gagne +${c.atk}/+${c.def} pour ce tour.`);
-  return DUEL_OK;
-}
-
-// Retire les cartes détruites du terrain ; l'adversaire gagne 1 Ph par carte vaincue [image]
-function duelBury(g) {
-  g.sides.forEach((s, i) => s.field.forEach((u, slot) => {
-    if (!u || duelDef(u) > 0) return;
-    s.field[slot] = null;
-    const foe = g.sides[1 - i];
-    foe.ph = Math.min(DUEL.PH_MAX, foe.ph + 1);
-    duelLog(g, `${u.name} est détruite : ${foe.name} gagne 1 Ph.`);
-  }));
-}
-
-function duelCast(g, uid, slot = null) {
-  const s = g.sides[g.turn], foe = g.sides[1 - g.turn], i = s.bench.findIndex(c => c.uid === uid), c = s.bench[i];
-  if (duelBusy(g)) return duelFail(duelBusy(g));
-  if (!c || c.kind !== "spell") return duelFail("Choisis une magie du banc.");
-  if (s.mana < c.cost) return duelFail(`Il faut ${c.cost} de mana (tu en as ${s.mana}).`);
-  const target = c.target === "enemy" ? foe.field[slot] : c.target === "ally" ? s.field[slot] : null;
-  if (c.target && !target) return duelFail(c.target === "enemy" ? "Choisis une carte ennemie." : "Choisis une de tes cartes actives.");
-  s.mana -= c.cost;
-  s.bench.splice(i, 1);
-  duelLog(g, `${s.name} lance ${c.name}${target ? ` sur ${target.name}` : ""}.`);
+  if (!c || c.kind !== "spell") return duelFail("Choisis une magie de ta main.");
+  if (duelBudget(s, c) < c.cost) return duelFail(`Il faut ${c.cost} de mana (tu en as ${duelBudget(s, c)} pour une magie).`);
+  const target = c.target ? duelUnits(c.target === "enemy" ? foe : s).find(u => u.uid === targetUid) : null;
+  if (c.target && !target) return duelFail(c.target === "enemy" ? "Choisis une carte ennemie." : "Choisis une de tes cartes.");
+  const reserve = Math.min(s.spellMana, c.cost);
+  s.spellMana -= reserve;
+  s.mana -= c.cost - reserve;
+  s.hand.splice(s.hand.indexOf(c), 1);
+  duelLog(g, `${s.name} : ${c.name}${target ? ` sur ${target.name}` : ""}.`);
   if (c.key === "bolt") target.dmg += 3;
   if (c.key === "rage") { target.tAtk += 2; target.tDef += 2; }
   if (c.key === "heal") s.pv = Math.min(DUEL.PV, s.pv + 4);
-  if (c.key === "draw") duelDraw(g, g.turn, 2);
+  if (c.key === "draw") duelDraw(g, g.active, 2);
   duelBury(g);
+  if (g.combat) duelCheckCombat(g); else duelHandOver(g);
   return DUEL_OK;
 }
 
-const duelAttackers = g => (g.attacked ? [] : g.sides[g.turn].field.filter(u => u && u.ready));
+/* ---------- Combat ---------- */
+const duelCanAttack = (g, i) => !duelBusy(g) && g.active === i && g.token === i && !g.attacked && (!g.combat || g.combat === "declare");
 
-/* Attaque : toutes les cartes prêtes frappent en même temps la carte d'en face, qui riposte.
-   Sans carte en face, l'ATK touche les PV. Les dégâts en trop ne débordent pas (provisoire). */
+// Banc → terrain : l'attaquant prépare son attaque, ou le défenseur place un bloqueur face à un attaquant
+function duelToField(g, uid, slot) {
+  const s = g.sides[g.active], foe = g.sides[1 - g.active], c = s.bench.find(x => x.uid === uid);
+  if (duelBusy(g)) return duelFail(duelBusy(g));
+  if (!c) return duelFail("Choisis une carte de ton banc.");
+  if (!(slot in s.field) || s.field[slot]) return duelFail("Cet emplacement est pris.");
+  if (g.combat === "block") {
+    if (!foe.field[slot]) return duelFail("Place ton bloqueur face à un attaquant.");
+  } else {
+    if (g.token !== g.active) return duelFail("Tu n'as pas le jeton d'attaque cette manche.");
+    if (g.attacked) return duelFail("Tu as déjà attaqué cette manche.");
+    if (g.combat && g.combat !== "declare") return duelFail("Le combat est lancé.");
+    g.combat = "declare";
+  }
+  s.bench.splice(s.bench.indexOf(c), 1);
+  s.field[slot] = c;
+  return DUEL_OK;
+}
+
+// Terrain → banc, tant que le choix n'est pas validé
+function duelRecall(g, slot) {
+  const s = g.sides[g.active], c = s.field[slot];
+  if (duelBusy(g)) return duelFail(duelBusy(g));
+  if (!c || (g.combat !== "declare" && g.combat !== "block")) return duelFail("Aucune carte à rappeler.");
+  s.field[slot] = null;
+  s.bench.push(c);
+  duelCheckCombat(g);
+  return DUEL_OK;
+}
+
+// Une attaque en préparation sans carte est annulée ; une attaque lancée dont toutes les cartes sont détruites s'arrête
+function duelCheckCombat(g) {
+  if (g.winner !== null || g.sides[g.token].field.some(Boolean)) return;
+  if (g.combat === "declare") g.combat = null;
+  else if (g.combat) duelEndCombat(g);
+}
+
+// Sacrifice [image] : l'ATK et la DEF d'une carte du banc s'ajoutent à une carte active pour la manche, puis elle est détruite
+function duelSacrifice(g, uid, slot) {
+  const s = g.sides[g.active], c = s.bench.find(x => x.uid === uid), target = s.field[slot];
+  if (duelBusy(g)) return duelFail(duelBusy(g));
+  if (g.combat !== "declare" && g.combat !== "block") return duelFail("Un sacrifice se fait pendant un combat.");
+  if (!c) return duelFail("Choisis une carte de ton banc.");
+  if (!target) return duelFail("Choisis une de tes cartes actives.");
+  s.bench.splice(s.bench.indexOf(c), 1);
+  target.tAtk += duelAtk(c);
+  target.tDef += duelDef(c);
+  duelLog(g, `${s.name} : ${c.name} est sacrifiée, ${target.name} gagne +${duelAtk(c)}/+${duelDef(c)}.`);
+  return DUEL_OK;
+}
+
 function duelAttack(g) {
   if (duelBusy(g)) return duelFail(duelBusy(g));
-  if (g.attacked) return duelFail("Tu as déjà attaqué ce tour.");
-  if (!duelAttackers(g).length) return duelFail("Aucune carte prête : une carte attaque à partir du tour qui suit son arrivée.");
-  const s = g.sides[g.turn], foe = g.sides[1 - g.turn], hits = [];
+  if (g.combat !== "declare") return duelFail("Place d'abord au moins une carte sur le terrain.");
+  g.combat = "block";
   g.attacked = true;
+  g.passes = 0;
+  duelLog(g, `${g.sides[g.active].name} : attaque avec ${g.sides[g.active].field.filter(Boolean).map(u => u.name).join(", ")}.`);
+  g.active = 1 - g.active;
+  return DUEL_OK;
+}
+
+/* Les cartes face à face frappent en même temps ; sans bloqueur, l'ATK touche les PV.
+   Les dégâts en trop ne débordent pas. Les survivantes retournent sur le banc avec leurs dégâts. */
+function duelStrike(g) {
+  if (duelBusy(g)) return duelFail(duelBusy(g));
+  if (g.combat !== "block" && g.combat !== "ready") return duelFail("Aucune attaque en cours.");
+  const s = g.sides[g.token], foe = g.sides[1 - g.token], hits = [];
   let direct = 0;
   s.field.forEach((u, slot) => {
-    if (!u || !u.ready) return;
-    const facing = foe.field[slot];
-    if (facing) {
-      const strike = duelAtk(u), back = duelAtk(facing);
-      facing.dmg += strike; u.dmg += back;
-      hits.push({ slot, facing: true });
-      duelLog(g, `${u.name} (${strike}) combat ${facing.name} (${back}).`);
+    if (!u) return;
+    const blocker = foe.field[slot];
+    if (blocker) {
+      const strike = duelAtk(u), back = duelAtk(blocker);
+      blocker.dmg += strike; u.dmg += back;
+      hits.push(u.uid, blocker.uid);
+      duelLog(g, `${u.name} (${strike}) combat ${blocker.name} (${back}).`);
     } else {
       direct += duelAtk(u);
-      hits.push({ slot, facing: false });
       duelLog(g, `${u.name} inflige ${duelAtk(u)} aux PV de ${foe.name}.`);
     }
   });
   duelBury(g);
-  if (direct) duelHurt(g, 1 - g.turn, direct);
+  if (direct) duelHurt(g, 1 - g.token, direct);
+  duelEndCombat(g);
   return { ok: true, hits, direct };
 }
 
-/* --- Ordinateur : joue une action et renvoie son type, ou "end" quand il a fini (l'appelant termine alors le tour) --- */
+function duelEndCombat(g) {
+  g.sides.forEach(s => { s.bench.push(...s.field.filter(Boolean)); s.field = Array(DUEL.FIELD).fill(null); });
+  g.combat = null;
+  g.passes = 0;
+  g.active = 1 - g.token;   // après un combat, le défenseur agit
+}
+
+// Retire les cartes détruites ; l'adversaire gagne 1 Ph par carte vaincue [image]
+function duelBury(g) {
+  g.sides.forEach((s, i) => duelUnits(s).forEach(u => {
+    if (duelDef(u) > 0) return;
+    if (s.field.includes(u)) s.field[s.field.indexOf(u)] = null; else s.bench.splice(s.bench.indexOf(u), 1);
+    const foe = g.sides[1 - i];
+    foe.ph = Math.min(DUEL.PH_MAX, foe.ph + 1);
+    duelLog(g, `${u.name} est détruite : 1 Ph pour ${foe.name}.`);
+  }));
+}
+
+/* ---------- Ordinateur : joue une action du joueur actif et renvoie son type ---------- */
+const duelWorth = u => duelAtk(u) + duelDef(u);
+const duelAiSwaps = (g, i) => g.sides[i].hand.filter(c => c.cost > 3).map(c => c.uid);
+
 function duelAiStep(g) {
-  const s = g.sides[g.turn], foe = g.sides[1 - g.turn];
   if (g.winner !== null) return "end";
-  // Emplacement libre : d'abord devant l'ennemi le plus fort, pour protéger les PV
-  const free = s.field.map((u, i) => (u ? -1 : i)).filter(i => i >= 0)
-    .sort((a, b) => (foe.field[b] ? duelAtk(foe.field[b]) : 0) - (foe.field[a] ? duelAtk(foe.field[a]) : 0));
+  const i = g.active, s = g.sides[i], foe = g.sides[1 - i];
+  if (g.combat === "block") return duelAiBlock(g, s, foe);
+  if (g.combat === "ready") { g.lastStrike = duelStrike(g); return "strike"; }
+
   const hero = s.heroes.filter(h => h.cost <= s.ph).sort((a, b) => b.cost - a.cost)[0];
-  if (hero && free.length && duelSummon(g, hero.uid, free[0]).ok) return "summon";
+  if (hero && duelSummon(g, hero.uid).ok) return "summon";
 
-  const spells = s.bench.filter(c => c.kind === "spell" && c.cost <= s.mana);
-  const bolt = spells.find(c => c.key === "bolt");
-  const victim = foe.field.map((u, i) => ({ u, i })).filter(x => x.u && duelDef(x.u) <= 3).sort((a, b) => duelAtk(b.u) - duelAtk(a.u))[0];
-  if (bolt && victim && duelCast(g, bolt.uid, victim.i).ok) return "cast";
-  const heal = spells.find(c => c.key === "heal");
+  const spell = key => s.hand.find(c => c.key === key && duelCanPlay(g, i, c));
+  const bolt = spell("bolt"), victim = foe.bench.filter(u => duelDef(u) <= 3 && duelWorth(u) >= 4).sort((a, b) => duelWorth(b) - duelWorth(a))[0];
+  if (bolt && victim && duelCast(g, bolt.uid, victim.uid).ok) return "cast";
+  const unit = s.hand.filter(c => c.kind === "unit" && duelCanPlay(g, i, c)).sort((a, b) => b.cost - a.cost)[0];
+  if (unit && duelPlayUnit(g, unit.uid).ok) return "play";
+  const heal = spell("heal");
   if (heal && s.pv <= DUEL.PV - 6 && duelCast(g, heal.uid).ok) return "cast";
-  const draw = spells.find(c => c.key === "draw");
-  if (draw && s.hand.length <= 3 && s.deck.length > 4 && duelCast(g, draw.uid).ok) return "cast";
-  const rage = spells.find(c => c.key === "rage");
-  const striker = g.attacked ? -1 : s.field.findIndex((u, i) => u && u.ready && (!foe.field[i] || (duelDef(foe.field[i]) > duelAtk(u) && duelDef(foe.field[i]) <= duelAtk(u) + 2)));
-  if (rage && striker >= 0 && duelCast(g, rage.uid, striker).ok) return "cast";
+  const draw = spell("draw");
+  if (draw && s.hand.length <= 5 && s.deck.length > 6 && duelCast(g, draw.uid).ok) return "cast";
 
-  const reserve = s.bench.filter(c => c.kind === "unit").sort((a, b) => b.atk + b.def - a.atk - a.def);
-  if (reserve.length && free.length && duelToField(g, reserve[0].uid, free[0]).ok) return "field";
+  if (duelCanAttack(g, i) && duelAiAttack(g, i, s, foe)) return "attack";
+  duelPass(g);
+  return "pass";
+}
 
-  // Terrain plein : sacrifier la plus petite réserve si cela permet de détruire la carte d'en face
-  const small = reserve[reserve.length - 1];
-  if (small && !free.length && !g.attacked) {
-    const slot = s.field.findIndex((u, i) => u.ready && foe.field[i] && duelDef(foe.field[i]) > duelAtk(u) && duelDef(foe.field[i]) <= duelAtk(u) + small.atk);
-    if (slot >= 0 && duelSacrifice(g, small.uid, slot).ok) return "sacrifice";
+function duelAiAttack(g, i, s, foe) {
+  const sorted = s.bench.slice().sort((a, b) => duelAtk(b) - duelAtk(a));
+  // Bloqueurs capables de détruire une carte sans perte : on accepte d'en croiser quelques-uns, de plus en plus au fil des manches
+  const danger = u => foe.bench.filter(b => duelAtk(b) >= duelDef(u) && duelDef(b) > duelAtk(u)).length;
+  const daring = (g.round >= 6 ? 1 : 0) + (g.round >= 9 ? 2 : 0) + Math.max(0, s.bench.length - foe.bench.length) + (foe.pv <= 8 ? 1 : 0);
+  const all = sorted.slice(0, DUEL.FIELD);
+  const through = all.slice(Math.min(foe.bench.length, all.length)).reduce((n, u) => n + duelAtk(u), 0);
+  const squad = through >= foe.pv ? all : sorted.filter(u => danger(u) <= daring).slice(0, DUEL.FIELD);
+  if (!squad.length) return false;
+  squad.forEach((u, slot) => duelToField(g, u.uid, slot));
+  const rage = s.hand.find(c => c.key === "rage" && duelCanPlay(g, i, c));
+  if (rage) duelCast(g, rage.uid, squad[0].uid);
+  // Banc plein : la plus petite réserve renforce l'attaque et libère une place
+  const small = s.bench.slice().sort((a, b) => duelWorth(a) - duelWorth(b))[0];
+  if (small && s.bench.length + squad.length >= DUEL.BENCH && s.hand.some(c => c.kind === "unit" && c.cost > small.cost)) duelSacrifice(g, small.uid, 0);
+  return duelAttack(g).ok;
+}
+
+function duelAiBlock(g, s, foe) {
+  const attackers = foe.field.map((u, slot) => ({ u, slot })).filter(x => x.u).sort((a, b) => duelAtk(b.u) - duelAtk(a.u));
+  const incoming = () => attackers.reduce((n, { u, slot }) => n + (s.field[slot] ? 0 : duelAtk(u)), 0);
+  for (const { u, slot } of attackers) {
+    const kills = b => duelAtk(b) >= duelDef(u), lives = b => duelDef(b) > duelAtk(u);
+    const cheap = list => list.sort((a, b) => duelWorth(a) - duelWorth(b))[0];
+    const pick = cheap(s.bench.filter(b => kills(b) && lives(b))) || cheap(s.bench.filter(lives)) || cheap(s.bench.filter(b => kills(b) && duelWorth(b) <= duelWorth(u) + 1));
+    if (pick) duelToField(g, pick.uid, slot);
   }
-
-  if (s.bench.length < DUEL.BENCH) {
-    const unit = s.hand.filter(c => c.kind === "unit" && c.cost <= s.mana).sort((a, b) => b.cost - a.cost)[0];
-    if (unit && duelToBench(g, unit.uid).ok) return "bench";
-    const spell = s.hand.find(c => c.kind === "spell");
-    if (spell && s.bench.filter(c => c.kind === "spell").length < 2 && duelToBench(g, spell.uid).ok) return "bench";
+  // Coup fatal : bloquer avec ce qui reste
+  for (const { slot } of attackers) {
+    if (incoming() < s.pv) break;
+    const chump = s.bench.slice().sort((a, b) => duelWorth(a) - duelWorth(b))[0];
+    if (!s.field[slot] && chump) duelToField(g, chump.uid, slot);
   }
-  if (duelAttackers(g).length && duelAttack(g).ok) return "attack";
-  return "end";
+  const rage = s.hand.find(c => c.key === "rage" && duelCanPlay(g, g.active, c));
+  const helped = attackers.find(({ u, slot }) => { const b = s.field[slot]; return b && duelAtk(b) < duelDef(u) && duelAtk(b) + 2 >= duelDef(u); });
+  if (rage && helped) duelCast(g, rage.uid, s.field[helped.slot].uid);
+  g.combat = "ready";
+  return "block";
 }

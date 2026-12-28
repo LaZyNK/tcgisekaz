@@ -282,7 +282,7 @@ body[data-route=home] .container { padding-top: 0; }
 .mode-card h2 { font-family: var(--font-display); font-weight: 600; font-size: 1.4rem; }
 .mode-card p { flex: 1; font-weight: 500; }
 .mode-soon { padding: 0.75rem 0; font-weight: 700; }
-.rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.1rem; margin-top: 1.6rem; }
+.rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.1rem; margin-top: 1.6rem; }
 .rules section { padding: 1.1rem 1.3rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .rules h3 { font-family: var(--font-display); font-weight: 600; font-size: 1.15rem; }
 .rules ul { display: grid; gap: 0.45rem; margin-top: 0.7rem; padding-left: 1.1rem; font-weight: 500; line-height: 1.4; }
@@ -308,9 +308,9 @@ body[data-route=duel] .container { max-width: none; padding: 0.7rem 1rem 2rem; }
 .d-field { left: 33%; width: 34%; height: 16.4%; }
 .d-field.foe { top: 30.2%; } .d-field.me { top: 53.6%; }
 .d-field .dc, .slot { width: 9.6cqw; height: 100%; }
-.d-bench { left: 32%; width: 36%; height: 12%; }
+.d-bench { left: 31%; width: 38%; height: 12%; gap: 0.45cqw; }
 .d-bench.foe { top: 12.4%; } .d-bench.me { top: 74.8%; }
-.d-bench .dc { width: 6.1cqw; height: 100%; }
+.d-bench .dc { width: 5.9cqw; height: 100%; }
 .zone-empty { color: rgba(255, 255, 255, 0.55); font-size: max(11px, 1cqw); font-weight: 500; }
 .slot { border: 1px dashed rgba(255, 255, 255, 0.22); border-radius: 0.4cqw; background: rgba(0, 0, 0, 0.25); }
 .target { cursor: pointer; border-color: #7be0a4 !important; box-shadow: 0 0 0 2px #7be0a4, 0 0 16px rgba(123, 224, 164, 0.6); }
@@ -335,9 +335,11 @@ body[data-route=duel] .container { max-width: none; padding: 0.7rem 1rem 2rem; }
 @keyframes duelHit { 0%, 100% { transform: none; filter: none; } 30% { transform: translateY(-8%); filter: brightness(1.8); } 60% { transform: translateX(4%); } }
 
 .d-hand { left: 26%; width: 48%; bottom: 0; height: 12%; display: flex; justify-content: center; gap: 0.35cqw; }
-.d-hand .dc { width: 6.4cqw; height: 9cqw; filter: brightness(0.62); }
+.d-hand .dc { flex: 0 1 6cqw; min-width: 0; height: 6.6cqw; filter: brightness(0.62); }
 .d-hand .dc.can { filter: none; }
-.d-hand .dc:hover, .d-hand .dc:focus-visible { transform: translateY(-2.5cqw); z-index: 3; }
+.d-hand .dc.swap { filter: grayscale(1) brightness(0.55); transform: translateY(1cqw); }
+.d-hand .dc.picked { transform: translateY(-1cqw); }
+.d-hand .dc:hover, .d-hand .dc:focus-visible { transform: translateY(-1cqw) scale(1.12); transform-origin: bottom; z-index: 3; }
 .d-heroes { left: 24.6%; width: 9.2%; top: 53%; display: grid; gap: 0.35cqw; font-size: max(10px, 0.82cqw); text-align: center; }
 .d-heroic { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 0.4cqw; padding: 0.3cqw; border: 1px solid #5b7fa3; border-radius: 0.3cqw; background: rgba(10, 18, 30, 0.92); color: #c4d6e8; font-size: inherit; text-align: left; cursor: pointer; }
 .d-heroic i { grid-row: span 2; display: grid; place-items: center; width: 1.7cqw; min-width: 17px; aspect-ratio: 1; border-radius: 50%; border: 1px solid #ffd257; background: #6d3f08; color: #fff; font-style: normal; }
@@ -351,8 +353,13 @@ body[data-route=duel] .container { max-width: none; padding: 0.7rem 1rem 2rem; }
 .d-dials .arc-on { stroke: #8fc0ff; filter: drop-shadow(0 0 10px #3c86ff); }
 .d-dials circle { fill: #ffc94a; stroke: #fff3c4; stroke-width: 5; filter: drop-shadow(0 0 14px #ffb020); }
 .d-dials text { fill: #f6e6c8; stroke: #0c080a; stroke-width: 12px; paint-order: stroke; font-size: 56px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.d-dials .dial-spell { fill: #9dd0ff; font-size: 50px; }
 .d-dials .dial-mana { fill: #cfe3ff; font-family: var(--font-display); font-size: 84px; }
 .d-gauge { display: none; }
+/* Jeton d'attaque : anneau autour de l'épée du décor, côté attaquant */
+.d-token { left: 78.9%; width: 4.4%; aspect-ratio: 1; transform: translate(-50%, -50%); border: 0.22cqw solid #ffd257; border-radius: 50%; box-shadow: 0 0 1.4cqw #ffb020, inset 0 0 1cqw rgba(255, 176, 32, 0.7); pointer-events: none; }
+.d-token.foe { top: 30.5%; } .d-token.me { top: 68.7%; }
+.d-token span { position: absolute; right: 108%; top: 50%; transform: translateY(-50%); padding: 0.1cqw 0.6cqw; border-radius: 4px; background: rgba(8, 5, 7, 0.88); color: #ffdc94; font-size: max(11px, 0.95cqw); font-weight: 700; white-space: nowrap; }
 .d-mana b { color: #9dc0ff; font-size: 1.35em; }
 .d-ph i { display: inline-block; width: 0.8em; height: 0.8em; border: 1px solid #d5a84d; border-radius: 50%; }
 .d-ph i.on { background: #ffc94a; box-shadow: 0 0 6px #ffc94a; }
@@ -380,7 +387,8 @@ body[data-route=duel] .container { max-width: none; padding: 0.7rem 1rem 2rem; }
   .duel-bar .soc-btn { padding: 0.3rem 0.6rem !important; }
   .duel-stage { display: grid; grid-template-columns: 58px minmax(0, 1fr) minmax(0, 1fr) 58px; gap: 6px; width: 100%; min-width: 0; aspect-ratio: auto; padding: 8px; background: linear-gradient(rgba(14, 9, 11, 0.86), rgba(14, 9, 11, 0.86)), url("assets/refonte/terrain.jpg") center / cover; }
   .duel-stage > * { position: static; }
-  .d-foehand, .d-count, .d-dials { display: none; }
+  .d-foehand, .d-count, .d-dials, .d-token { display: none; }
+  .d-gauge .ico { width: 20px; height: 20px; color: #ffd257; }
   .d-hero { display: block; width: 58px; height: 50px; border: 2px solid #b98d3e; border-radius: 8px; background: url("assets/refonte/terrain.jpg") no-repeat; }
   .d-hero.foe { grid-area: 1 / 1; background-size: 800px auto; background-position: -649px -22px; }
   .d-hero.me { grid-area: 8 / 1; background-size: 800px auto; background-position: -68px -264px; }
@@ -394,15 +402,16 @@ body[data-route=duel] .container { max-width: none; padding: 0.7rem 1rem 2rem; }
   .d-bench.foe { grid-area: 2 / 1 / 3 / 5; height: 58px; } .d-field.foe { grid-area: 3 / 1 / 4 / 5; }
   .d-hint { grid-area: 4 / 1 / 5 / 5; width: auto; transform: none; min-height: 42px; padding: 6px 10px; font-size: 14px; display: grid; place-items: center; }
   .d-field { height: 84px; } .d-field.me { grid-area: 5 / 1 / 6 / 5; } .d-bench.me { grid-area: 6 / 1 / 7 / 5; }
-  .d-field .dc, .slot { width: 32%; } .d-bench .dc { width: 23%; }
+  .d-field .dc, .slot { width: 32%; } .d-bench { gap: 4px; } .d-bench .dc { width: 15.8%; }
   .d-heroes { grid-area: 7 / 1 / 8 / 5; width: auto; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; font-size: 12px; }
   .d-heroes > span { display: none; }
   .d-heroic { padding: 5px; gap: 0 5px; }
   .d-hand { grid-area: 9 / 1 / 10 / 5; width: auto; height: auto; gap: 5px; justify-content: safe center; overflow-x: auto; padding: 2px; }
-  .d-hand .dc { width: 70px; height: 92px; }
+  .d-hand .dc { flex: none; width: 70px; height: 92px; }
+  .d-hand .dc.swap, .d-hand .dc.picked { transform: none; }
   .d-hand .dc:hover, .d-hand .dc:focus-visible { transform: none; }
   .d-actions { grid-area: 10 / 2 / 11 / 5; width: auto; height: auto; flex-direction: row; gap: 8px; }
-  .d-attack, .d-end { position: static; outline: 0; flex: 1; width: auto; height: 50px; border: 1px solid #c99a4a; border-radius: 8px; font-size: 16px; }
+  .d-attack, .d-end { position: static; line-height: 1.1; outline: 0; flex: 1; width: auto; height: 50px; border: 1px solid #c99a4a; border-radius: 8px; font-size: 16px; }
   .d-attack { background: linear-gradient(180deg, #e0353b, #96151b); box-shadow: none; }
   .d-attack:disabled { background: #2a1517; }
   .d-history { grid-area: 10 / 1; width: auto; height: 50px; aspect-ratio: auto; }
