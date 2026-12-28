@@ -31,10 +31,12 @@ const REWARD_TITLES = {
 };
 const SLOT_NAMES = { frame: "Cadres", cardback: "Dos de carte", banner: "Bannières", title: "Titres" };
 // Bannière « a101 » = illustration de la carte 101 (le serveur la fournit si elle est visible pour ce joueur)
+// Hauteur du sujet dans chaque illustration (en %) : le bandeau n'en montre qu'une tranche, qui doit contenir le visage
+const BANNER_FOCUS = { "091": 25, "092": 50, "100": 54, "101": 42, "102": 6, "103": 15, "104": 28, "105": 20 };
 const bannerStyle = key => {
   const m = /^a(\d{3})$/.exec(key || "");
   const image = m && CARD_BY_ID[m[1]] && cardImage(CARD_BY_ID[m[1]]);
-  return image ? `background-image: linear-gradient(180deg, rgba(0,0,0,.05), rgba(0,0,0,.55)), url('${image}'); background-size: cover; background-position: center 25%;` : "";
+  return image ? `background-image: linear-gradient(180deg, rgba(0,0,0,.05), rgba(0,0,0,.55)), url('${image}'); background-size: cover; background-position: center ${BANNER_FOCUS[m[1]] ?? 25}%;` : "";
 };
 const bannerClass = key => (key && !/^a\d{3}$/.test(key) ? "banner-" + key : "banner-default");
 
