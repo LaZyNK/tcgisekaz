@@ -419,6 +419,7 @@ body[data-route=duel] .container { max-width: none; padding: 0.7rem 1rem 2rem; }
   .dc { border-radius: 6px; }
   .dc-art { font-size: 30px; } .dc-name { font-size: 11px; padding: 1px 3px; }
   .dc-stats b, .dc-mana { min-width: 24px; padding: 0 6px; font-size: 15px; }
+  .d-zone .dc-cost { display: none; }   /* déjà payée : sans intérêt une fois posée, et elle cachait l'ATK */
   .dc-cost { top: 18px; left: 2px; width: 20px; font-size: 12px; }
   .duel-stage > .d-log { position: absolute; inset: 8px; width: auto; } .duel-stage > .d-over { position: absolute; }
 }

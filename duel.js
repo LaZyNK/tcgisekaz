@@ -99,7 +99,7 @@ const duelStrikeText = r => (r.direct ? `Combat terminé : ${r.direct} dégâts 
 /* ---------- Dessin ---------- */
 function duelCardHTML(c, { zone, slot = null, cls = "" }) {
   const card = c.cardId && CARD_BY_ID[c.cardId];
-  const image = card && cardImage(card);
+  const image = c.kind === "spell" ? `assets/refonte/magie-${c.key}.jpg` : card && cardImage(card);
   const art = image ? `background-image:url('${image}')` : `background:${card ? card.bg : "linear-gradient(135deg, #3b0a12, #b4161b)"}`;
   const emoji = image ? "" : (card ? card.emoji : c.emoji);
   const unit = c.kind === "unit";
