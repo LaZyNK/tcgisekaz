@@ -1425,9 +1425,15 @@ function signIn() {
     options: { redirectTo: SITE_URL }
   });
 }
-loginBtn.addEventListener("click", signIn);
+const loginDialog = document.getElementById("login-dialog");
+const askLogin = () => { closeMenus(); if (!loginDialog.open) loginDialog.showModal(); };
+loginBtn.addEventListener("click", askLogin);
+document.getElementById("btn-login-go").addEventListener("click", signIn);
+loginDialog.addEventListener("click", e => {   // fond, Annuler ou lien vers les CGU
+  if (e.target === loginDialog || e.target.closest("[data-login-close], [data-go]")) loginDialog.close();
+});
 document.addEventListener("click", e => {
-  if (e.target.closest("[data-login]")) signIn();
+  if (e.target.closest("[data-login]")) askLogin();
   if (e.target.closest("#btn-logout, [data-logout]")) { closeMenus(); sb.auth.signOut(); }
 });
 

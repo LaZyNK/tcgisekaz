@@ -235,6 +235,12 @@ body[data-route=home] .container { padding-top: 0; }
 .footer-links button, .footer-links a { padding: 0.3rem 0.5rem; border: 0; background: none; color: #d6d0d2; font-size: 0.95rem; font-weight: 500; text-decoration: none; cursor: pointer; }
 .footer-links button:hover, .footer-links a:hover { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
 .legal { margin-top: 0.4rem; color: var(--text-muted); font-size: 0.92rem; font-weight: 500; }
+.login-dialog { width: min(400px, calc(100vw - 32px)); margin: auto; padding: 1.6rem 1.4rem; border: 1px solid var(--line-strong); border-radius: 10px; background: #14090c; color: #f5f2f3; text-align: center; font-weight: 500; }
+.login-dialog::backdrop { background: rgba(5, 2, 4, 0.78); }
+.login-dialog h2 { margin-bottom: 0.5rem; font-family: var(--font-display); font-weight: 600; font-size: 1.5rem; text-transform: uppercase; }
+.login-dialog .btn-discord { width: 100%; min-height: 48px; margin-top: 1.2rem; justify-content: center; background: var(--crimson); border-color: var(--red-hi); color: #fff; }
+.login-terms { margin: 0.9rem 0 1.1rem; color: #d6d0d2; }
+.link-inline { padding: 0.3rem 0.1rem; border: 0; background: none; color: #ff9f96; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 /* Page CGU : une colonne de lecture sur fond opaque */
 .legal-page > :not(.section-title):not(.section-subtitle) { max-width: 780px; margin-left: auto; margin-right: auto; }
 .legal-page h2 { margin-top: 2rem; margin-bottom: 0.5rem; font-size: 1.25rem; }

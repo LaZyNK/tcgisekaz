@@ -397,6 +397,15 @@
     </div>
   </footer>
 
+  <!-- CONNEXION : tous les boutons de connexion passent par ici, pour l'accord aux CGU -->
+  <dialog id="login-dialog" class="login-dialog" aria-labelledby="login-title">
+    <h2 id="login-title">Connexion</h2>
+    <p>Retrouve ta collection sur tous tes appareils, échange et entre dans le classement.</p>
+    <button id="btn-login-go" class="btn-discord"><svg class="ico" aria-hidden="true"><use href="#i-discord"/></svg><span>Continuer avec Discord</span></button>
+    <p class="login-terms">En te connectant, tu acceptes les <button class="link-inline" data-go="cgu">CGU</button>.</p>
+    <button class="btn-secondary" data-login-close>Annuler</button>
+  </dialog>
+
   <!-- MODAL D'OUVERTURE DE BOOSTER -->
   <div id="pack-modal" class="modal hidden">
     <button id="btn-modal-x" class="modal-x" aria-label="Fermer">✕</button>
