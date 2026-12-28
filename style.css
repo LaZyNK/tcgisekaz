@@ -149,15 +149,16 @@ body[data-route=home] .container { padding-top: 0; }
 .wordmark { position: relative; display: inline-block; font-family: var(--font-display); font-weight: 700; font-style: italic; font-size: clamp(3.6rem, 9vw, 6.6rem); line-height: 0.95; letter-spacing: -0.01em; color: #f4f1f2; text-shadow: 0 2px 0 #b9b2b5, 0 5px 0 #5c0d13, 0 8px 22px #000; }
 .wordmark small { display: block; font-size: 0.46em; margin: 0 0 -0.08em 0.75em; }
 .wordmark.small { font-size: 1.9rem; text-shadow: 0 2px 0 #5c0d13; }
-.hero { position: relative; display: flex; align-items: center; min-height: clamp(360px, 42vw, 500px); padding-bottom: 60px; }
+.hero { position: relative; display: flex; align-items: center; min-height: clamp(360px, 44vw, 600px); padding-bottom: 60px; }
 /* L'illustration sort du cadre de la page et se fond dans le noir */
 .hero::before {
   content: ""; position: absolute; z-index: -1; top: 0; bottom: 0; left: 50%; width: 100vw; transform: translateX(-50%);
   background:
-    linear-gradient(180deg, transparent 62%, var(--ink) 100%),
-    linear-gradient(90deg, #12070b 0%, #1d0a10 39%, rgba(29, 10, 16, 0.6) 50%, transparent 66%),
-    url("assets/refonte/hero.jpg") right 30% / auto 112% no-repeat, #1d0a10;
-  background-size: auto, auto, max(62vw, 720px) auto, auto;
+    linear-gradient(180deg, transparent 70%, var(--ink) 98%),
+    url("assets/refonte/heros.jpg") right max(1vw, calc(50vw - 640px)) top 10px / auto calc(100% - 10px) no-repeat,
+    radial-gradient(ellipse 46% 70% at 72% 50%, rgba(150, 18, 24, 0.32), transparent), var(--ink);
+  background-blend-mode: normal, lighten, normal;   /* le noir de l'image disparaît dans le fond */
+  -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent);
 }
 .hero-text { text-align: center; padding: 1rem 0; }
 .hero-tagline { margin: 0.9rem 0 1.5rem; font-family: 'Noto Serif', Georgia, serif; font-weight: 500; font-size: clamp(1rem, 1.7vw, 1.25rem); color: #f3e9ea; text-shadow: 0 2px 8px #000; }
@@ -1020,7 +1021,7 @@ select {
   .panel-stage { height: 210px; }
   .hero { min-height: 560px; align-items: flex-end; padding-bottom: 64px; }
   .hero-text { width: 100%; }
-  .hero::before { background: linear-gradient(180deg, transparent 30%, #12070b 66%, var(--ink) 100%), url("assets/refonte/hero.jpg") 30% top / auto 66% no-repeat, #12070b; }
+  .hero::before { background: linear-gradient(180deg, transparent 40%, var(--ink) 60%), url("assets/refonte/heros.jpg") center 8px / auto 330px no-repeat, var(--ink); }
   .news-row { grid-template-columns: minmax(0, 1fr); gap: 1.3rem; }
   .news-img { height: 150px; }
   .site-footer { flex-direction: column; }
