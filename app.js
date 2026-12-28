@@ -231,6 +231,7 @@ const ROUTES = {
   fights:       { group: "leaderboard", label: "Combats" },
   settings:     { group: "settings", label: "Paramètres" },
   profile:      { group: "settings", label: "Mon profil" },
+  cgu:          { group: "cgu" },
   admin:        { group: "admin" },
 };
 let currentRoute = "home";

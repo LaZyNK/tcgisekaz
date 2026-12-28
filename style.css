@@ -235,6 +235,14 @@ body[data-route=home] .container { padding-top: 0; }
 .footer-links button, .footer-links a { padding: 0.3rem 0.5rem; border: 0; background: none; color: #d6d0d2; font-size: 0.95rem; font-weight: 500; text-decoration: none; cursor: pointer; }
 .footer-links button:hover, .footer-links a:hover { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
 .legal { margin-top: 0.4rem; color: var(--text-muted); font-size: 0.92rem; font-weight: 500; }
+/* Page CGU : une colonne de lecture sur fond opaque */
+.legal-page > :not(.section-title):not(.section-subtitle) { max-width: 780px; margin-left: auto; margin-right: auto; }
+.legal-page h2 { margin-top: 2rem; margin-bottom: 0.5rem; font-size: 1.25rem; }
+.legal-page p, .legal-page li { line-height: 1.6; font-weight: 500; }
+.legal-page p { margin-bottom: 0.8rem; }
+.legal-page ul { padding-left: 1.3rem; margin-bottom: 0.8rem; }
+.legal-page li { margin-bottom: 0.5rem; }
+.legal-page a { color: #ff9f96; overflow-wrap: anywhere; }
 
 /* =====================================================================
    BOUTIQUE, RARETÉS, PARAMÈTRES, OUVERTURE
