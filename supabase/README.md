@@ -231,6 +231,10 @@ l'image". The function never carries or processes a file; the work is split like
    are exactly the set the games need, then points the card at them in one go: the new image path, `uploaded_at`, and the
    whole set of crops replaced. If anything is wrong the card is left as it was.
 
+"Envoyer plusieurs images" does the same for a whole edition: the admin selects all the files at once, each named after its
+card (`107.webp`, `.png` or `.jpg`), and the browser sends them one card after the other. A card that already has its art is
+skipped, so after a failure choosing the same files again sends only what is missing; three failures in a row stop it.
+
 The bucket limits (WebP only, 5 MB for an image, 512 kB for a crop) apply to signed uploads too, and the public key alone
 cannot write. Every upload takes new names, so a replaced image does not keep the URL browsers cached for a year; the old
 files stay in the bucket, and so do the files of an upload that failed halfway (nothing points at them): delete them from the
