@@ -161,7 +161,7 @@ body[data-route=home] .container { padding-top: 0; }
 .hero { position: relative; display: flex; align-items: center; min-height: clamp(360px, 44vw, 600px); padding-bottom: 60px; }
 /* Personnage détouré, posé sur le décor de la page ; le masque suit la silhouette, le dégradé adoucit le bas */
 .hero::before {
-  content: ""; position: absolute; z-index: -1; bottom: 0; right: calc(50% - min(50vw, 690px)); height: calc(100% - 14px); aspect-ratio: 924 / 590;
+  content: ""; position: absolute; z-index: -1; bottom: 0; right: calc(50% - min(50vw, 690px)); height: calc(100% - 14px); aspect-ratio: 1400 / 894;
   background: url("assets/refonte/perso.jpg") center / 100% 100% no-repeat;
   -webkit-mask: url("assets/refonte/perso-masque.png") center / 100% 100% no-repeat, linear-gradient(#000 80%, transparent); -webkit-mask-composite: source-in;
   mask: url("assets/refonte/perso-masque.png") center / 100% 100% no-repeat, linear-gradient(#000 80%, transparent); mask-composite: intersect;
