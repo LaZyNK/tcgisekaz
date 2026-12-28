@@ -44,7 +44,7 @@ body {
   background:
     linear-gradient(var(--decor-veil), var(--decor-veil)) center var(--decor-top) / 100% var(--decor-size) no-repeat,
     linear-gradient(transparent 72%, var(--ink) 99%) center var(--decor-top) / 100% var(--decor-size) no-repeat,
-    url("assets/refonte/decor.webp") var(--decor-x, 50%) var(--decor-top) / var(--decor-size) auto no-repeat,
+    url("assets/refonte/decor.jpg") var(--decor-x, 50%) var(--decor-top) / var(--decor-size) auto no-repeat,
     var(--ink);
 }
 body[data-route=home] { --decor-veil: transparent; }
