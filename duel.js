@@ -227,6 +227,7 @@ function drawDuel() {
       <div class="d-pv foe" title="PV de l'ordinateur"><small>PV</small>${foe.pv}</div>
       <div class="d-pv me" title="Tes PV"><small>PV</small>${me.pv}</div>
       <div class="d-foehand" title="Main de l'ordinateur">${foe.hand.map(() => "<i></i>").join("")}</div>
+      ${me.deck.length ? `<div class="d-deckback" aria-hidden="true"></div>` : ""}
       <div class="d-count foe">Deck ${foe.deck.length}</div><div class="d-count me">Deck ${me.deck.length}</div>
       <div class="d-zone d-bench foe">${bench(foe, "foe")}</div>
       <div class="d-zone d-field foe">${field(foe, "foe")}</div>

@@ -89,6 +89,14 @@ function duelFxBefore() {
   document.querySelectorAll("#tab-duel [data-uid]").forEach(el => cards.set(Number(el.dataset.uid), { node: el, zone: el.dataset.zone, rect: el.getBoundingClientRect() }));
   return cards;
 }
+// Une carte piochée arrive de dos (celui que le joueur a équipé), puis se retourne
+function duelDrawFx(el) {
+  const back = document.createElement("i");
+  back.className = "dc-back";
+  el.appendChild(back);
+  setTimeout(() => back.remove(), 620);   // pas onfinish : il ne se déclenche pas si on quitte le duel entre-temps
+  back.animate([{ transform: "none" }, { transform: "none", offset: 0.6 }, { transform: "scaleX(0)" }], { duration: 620, fill: "forwards" });
+}
 function duelFxAfter(before) {
   const last = duelSeen, quiet = duelQuiet, units = new Map();
   duel.sides.forEach(s => duelUnits(s).forEach(u => units.set(u.uid, { atk: duelAtk(u), def: duelDef(u) })));
@@ -103,7 +111,8 @@ function duelFxAfter(before) {
       present.add(uid);
       if (from && from.width && (Math.abs(from.left - to.left) > 2 || Math.abs(from.top - to.top) > 2)) {
         el.animate([{ transformOrigin: "0 0", zIndex: 6, transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`, opacity: old ? 1 : 0.3 }, { transformOrigin: "0 0", zIndex: 6 }],
-          { duration: old ? 340 : 460, easing: "cubic-bezier(0.2, 0.8, 0.25, 1)" });
+          { duration: old ? 340 : 620, easing: "cubic-bezier(0.2, 0.8, 0.25, 1)" });
+        if (!old && el.dataset.zone === "hand" && !duelFrom.has(uid)) duelDrawFx(el);
       }
       const was = last.units.get(uid), is = units.get(uid);
       if (!was || !is || quiet || !sameRound) return;

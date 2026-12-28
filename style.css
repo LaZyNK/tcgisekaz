@@ -323,6 +323,11 @@ body[data-route=duel] .container { max-width: none; padding: 0.7rem 1rem 2rem; }
 .d-count { padding: 0.1cqw 0.7cqw; border-radius: 4px; background: rgba(8, 5, 7, 0.88); font-size: max(11px, 0.95cqw); }
 .d-count.foe { left: 71%; top: 26.2%; } .d-count.me { left: 84.5%; top: 91%; }
 
+/* Dos équipé, posé sur la pioche peinte dans le décor (même inclinaison) */
+.d-deckback { display: none; left: 86.7%; top: 81.07%; width: 9.15cqw; height: 12.57cqw; transform: translate(-50%, -50%) rotate(15.9deg) skewX(-9.65deg); border-radius: 0.5cqw; background: url("assets/cards/back.webp?v=48") center / 100% 100%; }
+body[data-back] .d-deckback { display: block; }
+.dc-back { position: absolute; inset: 0; z-index: 5; border-radius: inherit; background: url("assets/cards/back.webp?v=48") center / 100% 100%; }
+
 .d-zone { display: flex; justify-content: center; align-items: center; gap: 1cqw; }
 .d-field { left: 33%; width: 34%; height: 16.4%; }
 .d-field.foe { top: 30.2%; } .d-field.me { top: 53.6%; }
@@ -1418,6 +1423,22 @@ button:disabled.soc-btn { opacity: .45; cursor: not-allowed; }
 .back-prev[data-back=azure] { filter: hue-rotate(190deg) saturate(1.3); } .back-prev[data-back=emerald] { filter: hue-rotate(110deg) saturate(1.2); }
 .back-prev[data-back=crimson] { filter: saturate(1.6) brightness(1.1); } .back-prev[data-back=gold] { filter: sepia(1) saturate(2.4) brightness(1.15); }
 
+.draw-box { display: flex; align-items: center; gap: 1.2rem; flex-wrap: wrap; margin: 1rem 0 .7rem; padding: 1rem 1.2rem; border: 1px solid var(--red-hi); border-radius: 12px; background: linear-gradient(100deg, #3d0b12, #14090c 70%); }
+.draw-text { flex: 1 1 280px; }
+.draw-text h3 { font-family: var(--font-display); font-size: 1.25rem; font-weight: 600; }
+.draw-text p { margin: .2rem 0 .6rem; }
+.draw-text small { color: #d6d0d2; font-size: .9rem; }
+.draw-bar { height: 8px; margin-bottom: .3rem; border-radius: 4px; background: rgba(0, 0, 0, .5); overflow: hidden; }
+.draw-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--crimson), #ffb454); }
+.draw-win { max-width: 760px; }
+.draw-win h2 { margin: .8rem 0 1.2rem; animation: drawFade .4s .75s backwards; }
+.draw-new { color: #ffd98a; font-weight: 700; margin-bottom: .8rem; }
+.draw-banner { height: clamp(110px, 22vw, 170px); border: 2px solid #ffd98a; border-radius: 10px; box-shadow: 0 0 40px rgba(255, 180, 84, .45); animation: drawOpen .8s cubic-bezier(.2, .8, .25, 1); }
+.draw-win .modal-actions { animation: drawFade .4s .85s backwards; }
+@keyframes drawOpen { 0% { clip-path: inset(0 50% 0 50%); filter: brightness(3); } 60% { filter: brightness(1.6); } 100% { clip-path: inset(-60px -60px); filter: none; } }
+@keyframes drawFade { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .draw-win * { animation: none !important; } }
+
 /* Cadres (avatar, classement, cartes) */
 .frame-gold { border-color: #f3dc9a !important; box-shadow: 0 0 10px #d9b45a; }
 .frame-neon { border-color: #22d3ee !important; box-shadow: 0 0 12px #22d3ee, 0 0 4px #e879f9; }
@@ -1430,10 +1451,10 @@ body[data-frame=sakura] .tcg-card { box-shadow: 0 0 0 2px #f9a8d4, 0 0 14px #f47
 body[data-frame=flame] .tcg-card { box-shadow: 0 0 0 2px #f97316, 0 0 16px #ef4444; }
 body[data-frame=frost] .tcg-card { box-shadow: 0 0 0 2px #bae6fd, 0 0 16px #38bdf8; }
 /* Dos de carte équipé (ouverture de boosters) */
-body[data-back=azure] .flip-back { filter: hue-rotate(190deg) saturate(1.3); }
-body[data-back=emerald] .flip-back { filter: hue-rotate(110deg) saturate(1.2); }
-body[data-back=crimson] .flip-back { filter: saturate(1.6) brightness(1.1); }
-body[data-back=gold] .flip-back { filter: sepia(1) saturate(2.4) brightness(1.15); }
+body[data-back=azure] :is(.flip-back, .d-deckback, .dc-back) { filter: hue-rotate(190deg) saturate(1.3); }
+body[data-back=emerald] :is(.flip-back, .d-deckback, .dc-back) { filter: hue-rotate(110deg) saturate(1.2); }
+body[data-back=crimson] :is(.flip-back, .d-deckback, .dc-back) { filter: saturate(1.6) brightness(1.1); }
+body[data-back=gold] :is(.flip-back, .d-deckback, .dc-back) { filter: sepia(1) saturate(2.4) brightness(1.15); }
 .flip-back-label { filter: none; }
 
 /* Classement */

@@ -32,7 +32,17 @@ const REWARD_TITLES = {
 const SLOT_NAMES = { frame: "Cadres", cardback: "Dos de carte", banner: "Bannières", title: "Titres" };
 // Bannière « a101 » = illustration de la carte 101 (le serveur la fournit si elle est visible pour ce joueur)
 // Hauteur du sujet dans chaque illustration (en %) : le bandeau n'en montre qu'une tranche, qui doit contenir le visage
-const BANNER_FOCUS = { "091": 25, "092": 50, "100": 54, "101": 42, "102": 6, "103": 15, "104": 28, "105": 20 };
+const DRAW_FOCUS = {   // les communes, gagnées au tirage
+  "001": 31, "002": 37, "003": 25, "004": 43, "013": 43, "014": 27, "015": 42, "016": 47, "017": 45, "018": 36, "019": 38, "020": 35,
+  "031": 48, "032": 45, "033": 45, "034": 42, "035": 52, "036": 38, "037": 55, "038": 46, "039": 30, "040": 45, "041": 47, "042": 48,
+  "061": 33, "062": 50, "063": 36, "064": 55, "065": 45, "066": 40, "067": 38, "068": 35, "069": 43, "070": 50, "071": 42, "072": 28,
+  "106": 42, "107": 55, "108": 38, "109": 50, "110": 48, "111": 45, "112": 56, "113": 57, "114": 47, "115": 52, "116": 50, "117": 45,
+  "118": 35, "119": 50, "120": 42, "121": 42, "122": 45, "123": 48, "124": 52, "125": 46, "126": 45, "127": 40, "128": 47, "129": 50,
+};
+const BANNER_FOCUS = { "091": 25, "092": 50, "100": 54, "101": 42, "102": 6, "103": 15, "104": 28, "105": 20, ...DRAW_FOCUS };
+const BANNER_DRAW_COST = 100;   // le serveur revérifie le prix
+const drawnBanners = owned => Object.keys(DRAW_FOCUS).sort().map(id => "banner:a" + id).filter(k => owned[k]);
+const bannerName = k => (CARD_BY_ID[k.slice(-3)] || { name: "Illustration " + k.slice(-3) }).name;
 const bannerStyle = key => {
   const m = /^a(\d{3})$/.exec(key || "");
   const image = m && CARD_BY_ID[m[1]] && cardImage(CARD_BY_ID[m[1]]);
@@ -252,6 +262,7 @@ function shopHTML(cos) {
   const equipped = (slot, k) => (cos.equipped || {})[slot] === k;
   const section = slot => {
     let items = COSM[slot].map(([k, label, price]) => ({ k, label, price }));
+    if (slot === "banner") drawnBanners(cos.owned).forEach(k => items.push({ k, label: bannerName(k), price: 0 }));
     if (slot === "title") {
       items = items.concat(Object.entries(REWARD_TITLES).map(([k, label]) => ({ k, label, price: 0, reward: true })));
       Object.entries(cos.labels || {}).forEach(([k, label]) => items.push({ k, label, price: 0, reward: true }));
@@ -271,9 +282,53 @@ function shopHTML(cos) {
     }).join("");
     return `<h3 class="soc-h">${SLOT_NAMES[slot]}</h3><div class="shop-grid">${cells}</div>`;
   };
-  return `<p class="soc-muted">Les cosmétiques s'achètent avec des 💎. Le cadre est visible sur tes cartes, ton avatar et le classement ; le dos de carte lors de l'ouverture des boosters.</p>
-    ${["frame", "cardback", "banner", "title"].map(section).join("")}`;
+  return `<p class="soc-muted">Les cosmétiques s'achètent avec des 💎, sauf le tirage de bannières qui se paie en 🪙. Le cadre est visible sur tes cartes, ton avatar et le classement ; le dos de carte à l'ouverture des boosters et en duel.</p>
+    ${drawHTML(cos)}${["frame", "cardback", "banner", "title"].map(section).join("")}`;
 }
+
+/* ---------- Tirage de bannières : une commune au hasard parmi celles qu'on n'a pas encore ---------- */
+function drawHTML(cos) {
+  const mine = drawnBanners(cos.owned), total = Object.keys(DRAW_FOCUS).length, done = mine.length >= total;
+  return `<div class="draw-box">
+      <div class="draw-text"><h3>Tirage de bannières</h3>
+        <p>Gagne au hasard la bannière d'une carte commune. Jamais de doublon : chaque tirage t'en donne une nouvelle.</p>
+        <div class="draw-bar" role="img" aria-label="${mine.length} bannières sur ${total}"><i style="width:${100 * mine.length / total}%"></i></div><small>${mine.length} / ${total} bannières</small></div>
+      ${done ? `<strong class="draw-done">Collection complète !</strong>` : `<button class="btn-primary" data-draw>Tirer · 🪙 ${BANNER_DRAW_COST}</button>`}
+    </div>`;
+}
+let drawBusy = false;
+async function drawBanner() {
+  if (drawBusy || needLogin()) return;
+  if (state.coins < BANNER_DRAW_COST) { showToast(`🪙 Il te faut ${BANNER_DRAW_COST} pièces pour un tirage.`); return; }
+  drawBusy = true;
+  const r = await api("draw_banner");
+  drawBusy = false;
+  if (!r.ok) return;
+  renderCosmetics();
+  showDrawnBanner(r.result.id, r.result.left);
+}
+function showDrawnBanner(id, left) {
+  closeDrawnBanner();
+  const key = id.split(":")[1], box = document.createElement("div");
+  box.id = "draw-modal"; box.className = "modal"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", "Bannière gagnée");
+  box.innerHTML = `<div class="modal-content draw-win"><p class="draw-new">Nouvelle bannière</p>
+      <div class="draw-banner ${bannerClass(key)}" style="${bannerStyle(key)}"></div><h2>${esc(bannerName(id))}</h2>
+      <div class="modal-actions"><button class="btn-primary" data-draw-equip="${id}">Équiper</button>
+        ${left > 0 ? `<button class="btn-secondary" data-draw>Encore · 🪙 ${BANNER_DRAW_COST}</button>` : ""}<button class="btn-secondary" data-draw-close>Fermer</button></div></div>`;
+  box.addEventListener("click", async e => {
+    const t = e.target.closest("button");
+    if (e.target === box || (t && t.hasAttribute("data-draw-close"))) return closeDrawnBanner();
+    if (t && t.hasAttribute("data-draw")) return drawBanner();
+    if (t && t.dataset.drawEquip) {
+      const r = await api("equip", { slot: "banner", id: t.dataset.drawEquip });
+      if (r.ok) { closeDrawnBanner(); renderCosmetics(); showToast("✨ Équipé"); }
+    }
+  });
+  document.body.appendChild(box);
+  box.querySelector("[data-draw-equip]").focus({ preventScroll: true });
+}
+function closeDrawnBanner() { const box = document.getElementById("draw-modal"); if (box) box.remove(); }
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawnBanner(); });
 
 async function renderOtherProfile(root) {
   root.innerHTML = `<h1 class="section-title">PROFIL</h1><p class="placeholder-text">Chargement…</p>`;
@@ -315,6 +370,7 @@ document.getElementById("tab-profile").addEventListener("click", async e => {
 });
 document.getElementById("tab-cosmetics").addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
+  if (t.hasAttribute("data-draw")) { drawBanner(); return; }
   if (t.dataset.buy) {
     const r = await api("buy_cosmetic", { id: t.dataset.buy });
     if (r.ok) { showToast("🛍️ Objet acheté !"); renderCosmetics(); }
