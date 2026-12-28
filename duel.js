@@ -65,14 +65,16 @@ function renderPlay() {
     </div>`;
 }
 
-// Tes cartes d'abord ; il en faut assez pour un deck, le reste est prêté (jamais une secrète que tu n'as pas découverte)
+/* Tes cartes d'abord ; il en faut assez pour un deck, le reste est prêté (jamais une secrète que tu n'as pas découverte).
+   Le navigateur ne connaît que les illustrations des cartes que le serveur a déjà montrées au joueur (voir CARD_IMAGES) : les cartes prêtées
+   et celles de l'ordinateur sont prises parmi celles-là en priorité, pour que le terrain soit illustré sans rien dévoiler. */
 function duelPools() {
   const units = DUEL.DECK - DUEL.SPELLS;
   const owned = CARD_DATABASE.filter(c => state.collection[c.id] || state.gradedCards.some(g => g.cardId === c.id));
-  const lent = duelShuffle(CARD_DATABASE.filter(c => c.rarity !== "SEC" && !EDITIONS[c.edition].special), Math.random);
+  const lent = () => duelShuffle(CARD_DATABASE.filter(c => c.rarity !== "SEC" && !EDITIONS[c.edition].special), Math.random).sort((a, b) => Boolean(cardImage(b)) - Boolean(cardImage(a)));
   const mine = duelShuffle(owned.filter(c => !duelStats(c).heroic), Math.random).slice(0, units);
-  const more = lent.filter(c => !mine.includes(c)).slice(0, units - mine.length);
-  return [[...mine, ...more, ...owned.filter(c => duelStats(c).heroic)], lent];
+  const more = lent().filter(c => !mine.includes(c)).slice(0, units - mine.length);
+  return [[...mine, ...more, ...owned.filter(c => duelStats(c).heroic)], lent().slice(0, units)];
 }
 
 function duelStart() {
