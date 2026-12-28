@@ -3,8 +3,8 @@
    Chargé en dernier : c'est aussi lui qui ouvre l'écran demandé par l'adresse.
    ===================================================================== */
 
-// Réseaux : une adresse vide affiche « bientôt ». Seule celle de Discord est connue (la même que la mission bonus).
-const SOCIAL_LINKS = { discord: DISCORD_INVITE, x: "", youtube: "", twitch: "" };
+// Réseaux : une adresse vide affiche « bientôt » (X n'est pas encore créé). Discord : la même invitation que la mission bonus.
+const SOCIAL_LINKS = { discord: DISCORD_INVITE, x: "", youtube: "https://www.youtube.com/@Isekaz_off", twitch: "https://www.twitch.tv/isekaz" };
 const SOCIAL_NAMES = { discord: "Discord", x: "X", youtube: "YouTube", twitch: "Twitch" };
 
 /* Actualités, de la plus récente à la plus ancienne : uniquement de vraies annonces.
