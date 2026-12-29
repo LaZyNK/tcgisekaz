@@ -3,7 +3,7 @@
    Affichage de duel-engine.js. Tout se passe dans le navigateur : un duel ne rapporte rien et ne compte dans aucun classement.
    ===================================================================== */
 const DUEL_MODES = [
-  { id: "training", name: "Entraînement", icon: "swords", text: "Un duel contre l'ordinateur pour découvrir le terrain.", open: true },
+  { id: "training", name: "Entraînement", icon: "swords", text: "Choisis un deck de structure et affronte l'ordinateur. Aucune carte à posséder.", open: true },
   { id: "friend",   name: "Combat ami", icon: "cards", text: "Défie un ami avec ton propre deck." },
   { id: "casual",   name: "Non classé", icon: "swap", text: "Un adversaire au hasard, sans enjeu." },
   { id: "ranked",   name: "Classé", icon: "trophy", text: "Des combats qui comptent pour le classement." },
@@ -13,6 +13,10 @@ const DUEL_AI_DELAY = 900;
 const DUEL_LEVEL_KEY = "tcg_duel_level";
 let duelLevelId = "easy";  // niveau choisi pour le prochain entraînement, gardé sur cet appareil
 try { const saved = localStorage.getItem(DUEL_LEVEL_KEY); if (Object.hasOwn(DUEL_LEVELS, saved)) duelLevelId = saved; } catch (_) {}
+
+const DUEL_DECK_KEY = "tcg_duel_deck";
+let duelDeckId = "E1";     // deck de structure choisi pour l'entraînement, gardé sur cet appareil
+try { const saved = localStorage.getItem(DUEL_DECK_KEY); if (Object.hasOwn(DUEL_DECKS, saved)) duelDeckId = saved; } catch (_) {}
 
 let duel = null;           // partie en cours (duel-engine.js)
 /* Ce qui est choisi, en attente de la suite :
@@ -24,10 +28,36 @@ let duelLogOpen = false;
 let duelAnim = false;      // une animation joue : les clics attendent
 let duelTimer = null;
 
+// Cartes d'un deck de structure, une par carte différente (une carte retirée du catalogue ou devenue secrète est ignorée)
+const duelDeckCards = id => Object.keys(DUEL_DECKS[id].cards).map(c => CARD_BY_ID[c]).filter(c => c && !duelStats(c).heroic);
+function duelDecksHTML() {
+  const count = id => DUEL_DECKS[duelDeckId].cards[id];
+  return `<div class="deck-pick" role="group" aria-label="Ton deck">${Object.entries(DUEL_DECKS).map(([id, d]) => `<button class="${id === duelDeckId ? "active" : ""}" aria-pressed="${id === duelDeckId}" data-deck="${id}">
+      <img src="${EDITIONS[id].pack}" alt="" width="500" height="744"><span><strong>${EDITIONS[id].name}</strong><em>${d.style}</em></span></button>`).join("")}</div>
+    <p class="deck-text">${DUEL_DECKS[duelDeckId].text}</p>
+    <ul class="deck-list" aria-label="Cartes du deck ${EDITIONS[duelDeckId].name}">${duelDeckCards(duelDeckId).sort((a, b) => duelStats(a).cost - duelStats(b).cost).map(c => {
+      const s = duelStats(c), image = cardImage(c);
+      return `<li class="rarity-${c.rarity}" title="${escapeHTML(`${c.name} : coût ${s.cost}, attaque ${s.atk}, défense ${s.def}`)}"><span class="deck-art" style="${image ? `background-image:url('${image}')` : `background:${c.bg}`}">${image ? "" : c.emoji}</span><b>×${count(c.id)}</b><small>${escapeHTML(c.name)}</small></li>`;
+    }).join("")}</ul>`;
+}
+
+/* Le navigateur ne connaît que les illustrations déjà montrées au joueur : le serveur lui envoie celles des decks de structure,
+   une fois par visite. Un visiteur sans compte garde les emojis. */
+let duelArtAsked = false;
+async function duelArtLoad() {
+  if (duelArtAsked || !currentUser) return;
+  if (!serverMode()) return void setTimeout(duelArtLoad, 1500);   // synchronisation en cours
+  duelArtAsked = true;
+  const r = await api("training_decks", {}, { silent: true });
+  if (!r.ok) { duelArtAsked = r.error !== "network"; return; }
+  if (currentRoute === "play") renderPlay();
+  if (currentRoute === "duel" && duel && !duelAnim && !duelPick) drawDuel();
+}
+
 const duelLevelName = () => DUEL_LEVELS[duel.levels[1]].name;
 function duelTrainingHTML() {
   const going = duel && duel.winner === null;
-  return `<div class="level-pick" role="group" aria-label="Niveau de l'ordinateur">${Object.entries(DUEL_LEVELS).map(([id, l]) => `<button class="${id === duelLevelId ? "active" : ""}" aria-pressed="${id === duelLevelId}" data-level="${id}">${l.name}</button>`).join("")}</div>
+  return `${duelDecksHTML()}<div class="level-pick" role="group" aria-label="Niveau de l'ordinateur">${Object.entries(DUEL_LEVELS).map(([id, l]) => `<button class="${id === duelLevelId ? "active" : ""}" aria-pressed="${id === duelLevelId}" data-level="${id}">${l.name}</button>`).join("")}</div>
     <button class="btn-primary" data-duel="new">${going ? "Nouveau duel" : "Jouer"}</button>${going ? `<button class="btn-secondary" data-duel="resume">Reprendre (${duelLevelName()})</button>` : ""}`;
 }
 
@@ -57,37 +87,31 @@ function renderPlay() {
       <section><h3>Cartes héroïques</h3><ul>
         <li>Ce sont les cartes secrètes. Elles s'invoquent avec des Points Héroïques (Ph), de 1 à 3, sans mana.</li>
         <li>Chaque carte ennemie détruite rapporte 1 Ph (${DUEL.PH_MAX} max).</li>
-        <li>S'il te manque des secrètes, des « Héros d'essai » les remplacent.</li></ul></section>
+        <li>À l'entraînement, chaque camp reçoit trois « Héros d'essai ».</li></ul></section>
       <section><h3>Encore provisoire</h3><ul>
+        <li>L'ordinateur joue au hasard l'un des trois autres decks. Les combats entre joueurs se feront avec ta collection.</li>
         <li>Deck de ${DUEL.DECK} cartes, dont ${DUEL.SPELLS} magies d'exemple. Plus de carte à piocher : duel perdu.</li>
         <li>ATK, DEF et coûts sont calculés d'après la rareté.</li>
         <li>Les magies agissent tout de suite, sans réponse possible.</li></ul></section>
     </div>`;
 }
 
-/* Tes cartes d'abord ; il en faut assez pour un deck, le reste est prêté (jamais une secrète que tu n'as pas découverte).
-   Le navigateur ne connaît que les illustrations des cartes que le serveur a déjà montrées au joueur (voir CARD_IMAGES) : les cartes prêtées
-   et celles de l'ordinateur sont prises parmi celles-là en priorité, pour que le terrain soit illustré sans rien dévoiler. */
-function duelPools() {
-  const units = DUEL.DECK - DUEL.SPELLS;
-  const owned = CARD_DATABASE.filter(c => state.collection[c.id] || state.gradedCards.some(g => g.cardId === c.id));
-  const lent = () => duelShuffle(CARD_DATABASE.filter(c => c.rarity !== "SEC" && !EDITIONS[c.edition].special), Math.random).sort((a, b) => Boolean(cardImage(b)) - Boolean(cardImage(a)));
-  const mine = duelShuffle(owned.filter(c => !duelStats(c).heroic), Math.random).slice(0, units);
-  const more = lent().filter(c => !mine.includes(c)).slice(0, units - mine.length);
-  return [[...mine, ...more, ...owned.filter(c => duelStats(c).heroic)], lent().slice(0, units)];
-}
+// Entraînement : le deck choisi contre l'un des trois autres
+const duelDeckPool = id => duelDeckCards(id).flatMap(c => Array(DUEL_DECKS[id].cards[c.id]).fill(c));
 
 function duelStart() {
   clearTimeout(duelTimer);
-  duel = duelNew({ pools: duelPools(), first: Math.random() < 0.5 ? 0 : 1, levels: ["hard", duelLevelId] });
+  const others = Object.keys(DUEL_DECKS).filter(id => id !== duelDeckId), foeDeck = others[Math.floor(Math.random() * others.length)];
+  duelArtLoad();
+  duel = duelNew({ pools: [duelDeckPool(duelDeckId), duelDeckPool(foeDeck)], first: Math.random() < 0.5 ? 0 : 1, levels: ["hard", duelLevelId] });
   duelPick = null; duelAnim = false; duelSwaps = []; duelLogOpen = false;
-  duelHint = "Ta main de départ : touche les cartes à échanger, puis valide.";
+  duelHint = `L'ordinateur joue ${EDITIONS[foeDeck].name}. Ta main de départ : touche les cartes à échanger, puis valide.`;
   goTab("duel");
   duelAiSchedule();
 }
 
 function duelTabShown(tab) {
-  if (tab === "play") renderPlay();
+  if (tab === "play") { renderPlay(); duelArtLoad(); }
   if (tab === "duel") { if (duel) drawDuel(); else goTab("play"); }
 }
 
@@ -425,6 +449,13 @@ document.addEventListener("click", e => {
     duelLevelId = level.dataset.level;
     try { localStorage.setItem(DUEL_LEVEL_KEY, duelLevelId); } catch (_) {}
     return renderPlay();
+  }
+  const deck = e.target.closest("[data-deck]");
+  if (deck) {
+    duelDeckId = deck.dataset.deck;
+    try { localStorage.setItem(DUEL_DECK_KEY, duelDeckId); } catch (_) {}
+    renderPlay();
+    return document.querySelector(`[data-deck="${duelDeckId}"]`).focus({ preventScroll: true });
   }
   const action = e.target.closest("[data-duel]");
   if (action) {

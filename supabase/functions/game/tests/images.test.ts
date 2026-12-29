@@ -1,5 +1,7 @@
 import { assert, assertEquals, assertMatch } from "@std/assert";
 import { act, dbTest, finishTests, giveCards, giveSlab, newPlayer, type Response, sql } from "./support.ts";
+import { TRAINING_DECK_CARDS } from "../config/training.ts";
+import { invalidateCatalog } from "../repositories/cards.ts";
 
 const BASE = `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/card-images/`;
 const pathOf = async (cardId: string) => (await sql<{ path: string }[]>`select path from card_images where card_id = ${cardId}`)[0].path;
@@ -85,6 +87,27 @@ dbTest("card image: banners sold in the shop are previewed to everyone", async (
     assertEquals(view.images["091"], BASE + await pathOf("091"));
   } finally {
     await sql`delete from cards where id = '091'`;
+  }
+});
+
+dbTest("card image: the training decks are shown to everyone, for that request only and never with a secret card", async () => {
+  // The migrations create the Chibi cards only; one deck card is made secret for the duration of the test
+  await sql`update cards set rarity = 'SEC' where id = '107'`;
+  await sql`update card_images set uploaded_at = now() where card_id = any(${[...TRAINING_DECK_CARDS]}::text[]) and uploaded_at is null`;
+  invalidateCatalog();
+  try {
+    const p = await newPlayer("Training");
+    const decks = await act(p, "training_decks");
+    assert(decks.ok, decks.message);
+    const known = new Set((await sql<{ id: string }[]>`select id from cards`).map((c) => c.id));
+    const expected = TRAINING_DECK_CARDS.filter((id) => known.has(id) && id !== "107");
+    assertEquals(expected.length, 11);
+    assertEquals(decks.result.cards, expected);
+    assertEquals(shownCards(decks), [...expected].sort());
+    assertEquals(shownCards(await act(p, "sync")), []);
+  } finally {
+    await sql`update cards set rarity = 'C' where id = '107'`;
+    invalidateCatalog();
   }
 });
 

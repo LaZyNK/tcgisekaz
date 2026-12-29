@@ -288,7 +288,7 @@ body[data-route=home] .container { padding-top: 0; }
 /* =====================================================================
    JOUER : modes et règles
    ===================================================================== */
-.mode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1.1rem; }
+.mode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 1.1rem; }
 .mode-card { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 1.5rem 1.1rem; text-align: center; background: #0e0a0c; border: 1px dashed rgba(255, 255, 255, 0.2); border-radius: 8px; color: #b9afb1; }
 .mode-card.is-open { color: inherit; background: linear-gradient(180deg, #3d0b12, #14090c); border: 1px solid var(--red-hi); }
 .mode-card > .ico { width: 42px; height: 42px; }
@@ -300,6 +300,25 @@ body[data-route=home] .container { padding-top: 0; }
 .level-pick button:hover { color: #fff; }
 .level-pick button.active { background: var(--crimson); color: #fff; }
 .mode-card [data-duel=resume] { margin-top: 0.6rem; }
+/* Decks de structure de l'entraînement */
+.mode-card.is-open { grid-column: 1 / -1; }
+.mode-card.is-open .level-pick { max-width: 460px; }
+.deck-pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.8rem; width: 100%; max-width: 860px; margin-top: 0.6rem; }
+.deck-pick button { display: flex; align-items: center; gap: 0.7rem; padding: 0.6rem; border: 1px solid var(--line-strong); border-radius: 8px; background: rgba(0, 0, 0, 0.35); color: #d6d0d2; font: inherit; text-align: left; cursor: pointer; }
+.deck-pick button:hover { color: #fff; border-color: #fff; }
+.deck-pick button.active { background: var(--crimson); color: #fff; border-color: #ffd98a; }
+.deck-pick img { width: 48px; height: auto; }
+.deck-pick strong, .deck-pick em { display: block; font-style: normal; }
+.deck-pick strong { font-family: var(--font-display); font-size: 1.1rem; font-weight: 600; letter-spacing: 0.02em; }
+.mode-card .deck-text { flex: none; margin-top: 0.3rem; }
+.deck-list { display: grid; grid-template-columns: repeat(12, 1fr); gap: 0.5rem; width: 100%; max-width: 1080px; margin: 0.3rem 0 0.6rem; padding: 0; list-style: none; }
+.deck-list li { position: relative; min-width: 0; border: 0; box-shadow: none; }
+.deck-art { display: grid; place-items: center; aspect-ratio: 1; border: 2px solid #6b6560; border-color: inherit; border-radius: 6px; background-size: cover; background-position: center; font-size: 1.7rem; }
+.deck-list .rarity-C .deck-art, .deck-list .rarity-C { border-color: #6b6560; }
+.deck-list b { position: absolute; top: 4px; right: 4px; padding: 0 0.35rem; border-radius: 4px; background: rgba(0, 0, 0, 0.82); color: #fff; font-size: 0.85rem; }
+.deck-list small { display: block; margin-top: 0.25rem; font-size: 0.85rem; line-height: 1.15; color: #d6d0d2; }
+@media (max-width: 900px) { .deck-pick { grid-template-columns: 1fr 1fr; } .deck-list { grid-template-columns: repeat(6, 1fr); } }
+@media (max-width: 520px) { .deck-list { grid-template-columns: repeat(4, 1fr); } .deck-pick button { gap: 0.5rem; padding: 0.5rem; } .deck-pick img { width: 38px; } }
 .mode-soon { padding: 0.75rem 0; font-weight: 700; }
 .rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.1rem; margin-top: 1.6rem; }
 .rules section { padding: 1.1rem 1.3rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
@@ -977,6 +996,12 @@ select {
 .flip-front::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: #fff; opacity: 0; pointer-events: none; z-index: 1; }
 .flip-slot.flipped .flip-front::before { animation: revealFlash 0.5s ease-out; }
 @keyframes revealFlash { from { opacity: 0.7; } to { opacity: 0; } }
+
+/* Carte obtenue pour la première fois */
+.new-tag {
+  position: absolute; top: -11px; left: 50%; z-index: 3; transform: translateX(-50%); padding: 0.1rem 0.8rem; border-radius: 99px;
+  background: linear-gradient(#ffe9a8, #f0b429); color: #2a1200; font-weight: 700; font-size: 0.95rem; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6); pointer-events: none;
+}
 
 /* --- Suspense & explosion pour les cartes rares --- */
 .flip-slot.charging, .flip-slot.bursting { z-index: 20; }

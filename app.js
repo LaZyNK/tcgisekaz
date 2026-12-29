@@ -595,14 +595,16 @@ async function openPack(count = 1, autoBuy = false) {
     }
   };
   const SUSPENSE = { R: 500, UR: 900, SEC: 1400 };
-  const slotHTML = (card, idx, faceUp) => `
-    <div class="flip-slot${faceUp ? "" : ""}" data-rarity="${card.rarity}" data-index="${idx}">
+  // Le premier exemplaire d'une carte jamais obtenue porte l'étiquette « Nouveau » (`at` : sa place parmi toutes les cartes tirées)
+  const isNew = at => !!bonusById[pulled[at].id] && pulled.indexOf(pulled[at]) === at;
+  const slotHTML = (card, idx, at = idx) => `
+    <div class="flip-slot" data-rarity="${card.rarity}" data-index="${idx}">
       <div class="flip-inner">
         <div class="flip-back">
           <div class="flip-back-emblem">✦</div>
           <div class="flip-back-label">Carte ${idx + 1}/${cur.length}</div>
         </div>
-        <div class="flip-front">${renderCardHTML(card)}</div>
+        <div class="flip-front">${renderCardHTML(card)}${isNew(at) ? `<span class="new-tag">Nouveau</span>` : ""}</div>
       </div>
     </div>`;
 
@@ -661,14 +663,15 @@ async function openPack(count = 1, autoBuy = false) {
       const go = () => {
         left.classList.remove("charging");
         if (idx > 0) addThumb(cur[idx - 1]);
-        right.innerHTML = slotHTML(card, idx);
+        const at = packIdx * packSize + idx;
+        right.innerHTML = slotHTML(card, idx, at);
         const slot = right.querySelector(".flip-slot");
         slot.classList.add("seq-slot");
         requestAnimationFrame(() => requestAnimationFrame(() => {
           slot.classList.add("flipped");
           if (SUSPENSE[card.rarity]) playRareEffect(slot, card.rarity);
         }));
-        const nb = bonusById[card.id];
+        const nb = isNew(at) && bonusById[card.id];
         const nbText = nb && (nb.coins || nb.gems) ? ` 🆕 Nouvelle carte ${bonusText(nb)}` : "";
         if (card.rarity === "SEC") showToast("🌟 CARTE SECRÈTE DÉBLOQUÉE !" + nbText);
         else if (card.rarity === "UR") showToast("🔥 ULTRA RARE !" + nbText);

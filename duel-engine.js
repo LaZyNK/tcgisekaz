@@ -32,6 +32,20 @@ const DUEL_TEST_HEROES = [
   { name: "Héros d'essai III", emoji: "👑", cost: 3, atk: 6, def: 6 },
 ];
 
+/* Decks de structure de l'entraînement : { carte: exemplaires }, 30 unités, sans secrète (les héros d'essai les remplacent).
+   Même composition partout (12 C, 9 UC, 6 R, 3 UR) et coûts proches : seul le style change.
+   Le serveur montre leurs illustrations à tous : garder la même liste dans supabase/functions/game/config/training.ts. */
+const DUEL_DECKS = {
+  E1: { style: "Équilibre", text: "Autant d'attaque que de défense, pour apprendre.",
+    cards: { "001": 3, "004": 3, "013": 3, "015": 3, "023": 3, "022": 3, "026": 3, "008": 2, "027": 2, "009": 2, "030": 2, "010": 1 } },
+  E2: { style: "Défense", text: "Des cartes solides qui tiennent la longueur.",
+    cards: { "036": 3, "034": 3, "032": 3, "035": 3, "047": 3, "048": 3, "045": 3, "055": 2, "052": 2, "053": 2, "059": 2, "058": 1 } },
+  E3: { style: "Attaque", text: "Des cartes qui frappent fort et vite.",
+    cards: { "062": 3, "063": 3, "065": 3, "070": 3, "075": 3, "074": 3, "077": 3, "083": 2, "082": 2, "086": 2, "089": 2, "087": 1 } },
+  E5: { style: "Surprise", text: "Des cartes mignonnes mais contrastées : tout en attaque ou tout en défense.",
+    cards: { "107": 3, "117": 3, "110": 3, "112": 3, "144": 3, "145": 3, "142": 3, "151": 2, "150": 2, "155": 2, "161": 2, "158": 1 } },
+};
+
 /* Valeurs [provisoires] d'une carte du catalogue, calculées depuis sa rareté et son numéro (toujours les mêmes).
    Seules les secrètes sont héroïques : elles s'invoquent avec des Ph. */
 function duelStats(card) {

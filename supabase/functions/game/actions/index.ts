@@ -10,6 +10,7 @@ import { monthlyBoard, claimMonthly, profileGet, setProfile } from "./profile.ts
 import { achievementsGet, claimAchievement, claimQuest, questsGet } from "./progression.ts";
 import { login, progressionGet, tradeHub } from "./session.ts";
 import { sync } from "./sync.ts";
+import { trainingDecks } from "./training.ts";
 import { tradeAccept, tradeCancel, tradeDecline, tradePropose, tradesList } from "./trading.ts";
 
 /** Every action the browser can ask for, by the name it sends. `readOnly` ones never write (see core/context.ts). */
@@ -44,6 +45,7 @@ export const actions: Record<string, ActionHandler> = {
   trade_cancel: tradeCancel,
   trade_decline: tradeDecline,
   trade_accept: tradeAccept,
+  training_decks: readOnly(trainingDecks),
   market_browse: readOnly(marketBrowse),
   market_list: marketList,
   market_cancel: marketCancel,
