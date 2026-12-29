@@ -147,6 +147,7 @@ A test lists every registered admin action and checks that a plain player is ref
 | `admin_catalog` (read) | every card of the catalog, with whether its image is uploaded and whether anybody holds it |
 | `admin_catalog_card_create`, `_update`, `_delete` | a card is saved whole; each returns the catalog as it is afterwards |
 | `admin_card_image_prepare` (read), `admin_card_image_commit` | the two steps of an art upload, see [Uploading the art from the admin section](#uploading-the-art-from-the-admin-section) |
+| `admin_patch_note` | posts `content` (2000 characters at most) in the Discord channel `DISCORD_PATCH_NOTE_CHANNEL_ID`, as the bot, without pinging anyone. The bot must be allowed to see the channel and write in it |
 
 Every write returns the player's sheet as it is afterwards. Things to know:
 

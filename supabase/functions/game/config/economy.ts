@@ -16,6 +16,10 @@ export const DAILY_GEMS = 10;
 export const COMPLETE_CARD_GEMS = 25;
 
 export const DISCORD_GUILD_ID = "984180525407273030";
+/** The channel of that server where the bot posts the patch notes. */
+export const DISCORD_PATCH_NOTE_CHANNEL_ID = "1587292399959285931";
+/** Discord refuses longer messages. */
+export const DISCORD_MESSAGE_MAX_LENGTH = 2000;
 export const DISCORD_LOGIN_BONUS = { coins: 300, gems: 50 };
 export const SERVER_JOIN_BONUS = { coins: 400, gems: 100 };
 

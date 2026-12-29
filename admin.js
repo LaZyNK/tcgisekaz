@@ -3,7 +3,26 @@
    Ce fichier n'affiche que ce que la fonction "game" renvoie, et chaque action admin_* revérifie le rôle côté serveur :
    masquer l'onglet n'est qu'un confort. */
 
-const ADMIN = { sub: "players", query: "", offset: 0, list: null, sheet: null, cards: null, editing: null, uploading: false, status: "", imageFor: null };
+const ADMIN = { sub: "players", query: "", offset: 0, list: null, sheet: null, cards: null, editing: null, uploading: false, status: "", imageFor: null, note: null, noteSending: false };
+
+/* Le patch note de la dernière mise en ligne, proposé dans l'onglet « Patch note » : à réécrire à chaque publication du site. */
+const PATCH_NOTE = `# 🎴 TCG Isekaz : mise à jour du 29 décembre
+
+**⚔️ Duel (en test)**
+- Choisis ton deck pour l'entraînement : Origins, Abysses, Éclipse ou Chibi. Pas besoin de posséder les cartes !
+- Sur téléphone, tout le terrain tient à l'écran, sans défiler
+- Les cartes ne restent plus collées à l'écran après un glisser
+
+**🎁 Boosters**
+- Ouverture beaucoup plus fluide : le sachet s'affiche dès le clic
+- Une étiquette « Nouveau » montre les cartes que tu viens de débloquer
+- Booster de bannières : 1 bannière au hasard pour ton profil, 150 pièces, jamais de doublon
+
+**🎨 Site**
+- Tout nouveau design
+- Les dos de carte équipés se voient aussi en duel
+
+👉 https://tcg.isekaz.fr/`;
 
 const adminIsAdmin = () => !!currentUser && state.role === "admin";
 const adminRoot = () => document.getElementById("tab-admin");
@@ -11,7 +30,7 @@ const adminBadges = p => `${p.role === "admin" ? ` <span class="admin-badge">ADM
 const adminDate = iso => (iso ? new Date(iso).toLocaleDateString("fr-FR") : "—");
 const adminCardName = id => { const c = cardOf(id); return c ? `${c.id} · ${c.name}` : id; };
 const adminCosmeticName = c => c.label || ((COSM[c.slot] || []).find(([id]) => id === c.id) || [])[1] || c.id;
-const adminSubnav = () => `<div class="soc-subnav">${[["players", "Joueurs"], ["cards", "Cartes"]].map(([sub, label]) =>
+const adminSubnav = () => `<div class="soc-subnav">${[["players", "Joueurs"], ["cards", "Cartes"], ["patch", "Patch note"]].map(([sub, label]) =>
   `<button class="soc-pill ${ADMIN.sub === sub ? "active" : ""}" data-adm-sub="${sub}">${label}</button>`).join("")}</div>`;
 const ADMIN_STATS = {
   packsOpened: "Boosters ouverts", cardsGraded: "Cartes gradées", gamesWon: "Jeux gagnés", cardsRecycled: "Recyclées",
@@ -24,7 +43,7 @@ function adminOnState() {
   document.getElementById("nav-admin").classList.toggle("hidden", !admin);
   if (admin) return;
   // Rien d'une session admin ne reste (ni en mémoire, ni dans la page) quand le compte n'est plus admin
-  ADMIN.list = null; ADMIN.sheet = null; ADMIN.cards = null; ADMIN.editing = null; ADMIN.status = "";
+  ADMIN.list = null; ADMIN.sheet = null; ADMIN.cards = null; ADMIN.editing = null; ADMIN.status = ""; ADMIN.note = null;
   if (adminRoot().innerHTML) adminRoot().innerHTML = "";
   if (adminRoot().classList.contains("active")) goTab("home");
 }
@@ -36,11 +55,48 @@ async function renderAdmin() {
   if (!adminIsAdmin()) return;
   if (!adminRoot().innerHTML) adminRoot().innerHTML = `<h1 class="section-title">ADMINISTRATION</h1><p class="placeholder-text">Chargement…</p>`;
   if (ADMIN.sub === "cards") { await loadAdminCards(); return; }
+  if (ADMIN.sub === "patch") { drawAdminPatch(); return; }
   // The open sheet is fetched again: the player may have played meanwhile
   if (ADMIN.sheet && (await openAdminPlayer(ADMIN.sheet.player.id))) return;
   if (!adminIsAdmin()) return;
   ADMIN.sheet = null;
   await loadAdminList();
+}
+
+/* ---------- Patch note Discord ---------- */
+const PATCH_NOTE_MAX = 2000;   // limite d'un message Discord
+const PATCH_SENT_KEY = "tcg_patch_note_sent";
+const adminNoteText = () => (ADMIN.note ?? PATCH_NOTE).trim();
+const adminNoteSent = () => { try { return localStorage.getItem(PATCH_SENT_KEY) === adminNoteText(); } catch { return false; } };
+
+function drawAdminPatch() {
+  adminRoot().innerHTML = `
+    <h1 class="section-title">ADMINISTRATION</h1>
+    ${adminSubnav()}
+    <p class="section-subtitle">Relis et corrige le texte, puis envoie-le : le bot le publie dans le salon des patch notes. Personne n'est notifié par une mention.</p>
+    <div class="admin-panel admin-form">
+      <label class="wide">Message <textarea id="adm-note" rows="18" maxlength="${PATCH_NOTE_MAX}">${esc(ADMIN.note ?? PATCH_NOTE)}</textarea></label>
+      <div class="wide"><button class="btn-primary" data-adm="send-note" ${ADMIN.noteSending ? "disabled" : ""}>${ADMIN.noteSending ? "ENVOI…" : "ENVOYER SUR DISCORD"}</button>
+        <span class="soc-muted" id="adm-note-info"></span></div>
+    </div>`;
+  adminNoteInfo();
+}
+function adminNoteInfo() {
+  document.getElementById("adm-note-info").textContent = `${adminNoteText().length} / ${PATCH_NOTE_MAX} caractères${adminNoteSent() ? " · déjà envoyé" : ""}`;
+}
+async function adminSendNote() {
+  const content = adminNoteText();
+  if (!content || ADMIN.noteSending) return;
+  if (!confirm(adminNoteSent() ? "Ce patch note a déjà été envoyé. Le publier une deuxième fois ?" : "Publier ce patch note sur Discord ?")) return;
+  ADMIN.noteSending = true;
+  drawAdminPatch();
+  const r = await api("admin_patch_note", { content });
+  ADMIN.noteSending = false;
+  if (r.ok) {
+    try { localStorage.setItem(PATCH_SENT_KEY, content); } catch { /* stockage indisponible : seul le rappel « déjà envoyé » manque */ }
+    showToast("✅ Patch note publié sur Discord");
+  }
+  if (adminIsAdmin() && ADMIN.sub === "patch") drawAdminPatch();
 }
 
 /* ---------- Liste des joueurs ---------- */
@@ -531,6 +587,7 @@ adminRoot().addEventListener("click", async e => {
   if (t.dataset.adm === "prev") { ADMIN.offset = Math.max(0, ADMIN.offset - ADMIN.list.pageSize); loadAdminList(); return; }
   if (t.dataset.adm === "next") { ADMIN.offset += ADMIN.list.pageSize; loadAdminList(); return; }
   if (t.dataset.adm === "back") { ADMIN.sheet = null; loadAdminList(); return; }
+  if (t.dataset.adm === "send-note") { adminSendNote(); return; }
   if (t.dataset.adm === "save") { adminSavePlayer(); return; }
   if (t.dataset.adm === "new-card") { ADMIN.editing = "new"; drawAdminCards(); return; }
   if (t.dataset.adm === "many-images") {
@@ -577,6 +634,7 @@ adminRoot().addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.id === "adm-query") adminRoot().querySelector('[data-adm="search"]').click();
 });
 
+adminRoot().addEventListener("input", e => { if (e.target.id === "adm-note") { ADMIN.note = e.target.value; adminNoteInfo(); } });
 adminRoot().addEventListener("input", e => { if (/^adm-card-(emoji|bg[12])$/.test(e.target.id)) adminCardPreview(); });
 adminRoot().addEventListener("change", e => {
   if (e.target.id === "adm-image-file") {

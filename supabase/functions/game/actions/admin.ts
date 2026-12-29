@@ -1,6 +1,7 @@
 import {
   ADMIN_MAX_BALANCE, ADMIN_MAX_CARD_QUANTITY, ADMIN_PLAYER_SEARCH_MAX_LENGTH, ADMIN_PLAYERS_PAGE_SIZE,
 } from "../config/admin.ts";
+import { DISCORD_MESSAGE_MAX_LENGTH } from "../config/economy.ts";
 import { GEM_MINT_GRADE, GRADES } from "../config/grading.ts";
 import { BIO_MAX_LENGTH, USERNAME_PATTERN } from "../config/social.ts";
 import { type ActionContext, type ActionHandler, readOnly } from "../core/context.ts";
@@ -17,6 +18,7 @@ import { findCosmetic, grantCosmetic, revokeCosmetic } from "../repositories/cos
 import { lockPlayers } from "../repositories/players.ts";
 import { createSlabs, findOwnedByUids, retire } from "../repositories/slabs.ts";
 import { playerSheet } from "../services/admin.ts";
+import { postPatchNote } from "../services/discord.ts";
 import { checkStored, parseUploaded, planUpload } from "../services/card-image-upload.ts";
 import { clampInt, isUuid, text, toInt } from "../utils/validation.ts";
 
@@ -241,6 +243,17 @@ const imageCommit: ActionHandler = async (ctx) => {
   return catalogList(ctx);
 };
 
+// ---- Discord ----------------------------------------------------------------------------------------------------
+
+/** Posts a patch note in the Discord server, as the bot. */
+const patchNote: ActionHandler = async ({ body }) => {
+  const content = text(body.content).trim();
+  if (!content) fail("bad_request", "Le patch note est vide.");
+  if (content.length > DISCORD_MESSAGE_MAX_LENGTH) fail("bad_request", `Patch note trop long (${DISCORD_MESSAGE_MAX_LENGTH} caractères au plus).`);
+  await postPatchNote(content);
+  return { sent: true };
+};
+
 // ---- Registration -----------------------------------------------------------------------------------------------
 
 /**
@@ -272,6 +285,7 @@ const handlers: Record<string, ActionHandler> = {
   admin_catalog_card_delete: catalogDeleteCard,
   admin_card_image_prepare: readOnly(imagePrepare),
   admin_card_image_commit: imageCommit,
+  admin_patch_note: patchNote,
 };
 
 /** Only registered through `adminOnly`, so no admin action can exist without the role check. */

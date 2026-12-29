@@ -117,6 +117,7 @@ dbTest("every admin action refuses a plain player and changes nothing", async ()
     admin_catalog_card_delete: { id: "T001" },
     admin_card_image_prepare: { cardId: "T001" },
     admin_card_image_commit: { cardId: "T001", image: "x", crops: [] },
+    admin_patch_note: { content: "Bonjour" },
   };
   assertEquals(Object.keys(bodies).sort(), Object.keys(adminActions).sort(), "a new admin action needs a case here");
   const before = { target: await wallet(target.id), user: await wallet(user.id) };
