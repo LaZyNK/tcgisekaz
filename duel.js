@@ -362,6 +362,14 @@ function duelCancel() {
 /* ---------- Glisser-déposer (souris et doigt) : la carte suit le pointeur, le terrain montre où la lâcher ---------- */
 let duelDrag = null;   // { id, uid, zone, slot, x, y, el, rect, ghost }
 
+// Abandonne le glisser en cours : aucune carte ne doit rester collée à l'écran
+function duelDragStop(redraw = true) {
+  const d = duelDrag;
+  duelDrag = null;
+  document.querySelectorAll("#duel-fx .fx-drag").forEach(g => g.remove());
+  if (d && d.ghost && redraw && duel) { duelPick = null; drawDuel(); }
+}
+
 function duelLaneAt(x, y) {
   const mine = duelFind(".d-field.me"), foe = duelFind(".d-field.foe");
   if (y < foe.getBoundingClientRect().top - 10 || y > mine.getBoundingClientRect().bottom + 10) return null;
@@ -386,6 +394,9 @@ function duelDragStart(d) {
   const source = duelFind(`[data-uid="${d.uid}"]`);
   if (source) source.classList.add("dragged");
   try { document.getElementById("tab-duel").setPointerCapture(d.id); } catch (_) {}
+  // La carte touchée vient d'être redessinée : certains téléphones n'envoient plus que la fin du toucher, sur l'ancienne carte
+  d.el.addEventListener("touchend", e => { const t = e.changedTouches[0]; if (duelDrag === d) duelDragEnd(d, t.clientX, t.clientY); });
+  d.el.addEventListener("touchcancel", () => { if (duelDrag === d) duelDragStop(); });
   return true;
 }
 
@@ -413,6 +424,7 @@ function duelDrop(d, x, y) {
 document.addEventListener("pointerdown", e => {
   const el = e.isPrimary && !e.button && e.target.closest("#tab-duel .dc[data-zone]");
   if (!el || !/^(hand|bench-me|field-me)$/.test(el.dataset.zone) || !duel || duelAnim || duel.mulligan || duel.active !== 0 || duel.winner !== null) return;
+  duelDragStop(false);
   duelDrag = { id: e.pointerId, uid: Number(el.dataset.uid), zone: el.dataset.zone, slot: Number(el.dataset.slot), x: e.clientX, y: e.clientY, el, ghost: null };
 });
 document.addEventListener("pointermove", e => {
@@ -425,22 +437,19 @@ document.addEventListener("pointermove", e => {
   document.querySelectorAll("#tab-duel .d-field [data-slot]").forEach(s => s.classList.toggle("over", Number(s.dataset.slot) === lane));
 });
 let duelDropped = false;   // le clic qui suit un glisser ne compte pas
-document.addEventListener("pointerup", e => {
-  const d = duelDrag;
-  if (!d || e.pointerId !== d.id) return;
+function duelDragEnd(d, x, y) {
   duelDrag = null;
   if (!d.ghost) return;
   duelDropped = true;
   setTimeout(() => { duelDropped = false; }, 0);
-  duelDrop(d, e.clientX, e.clientY);
-  d.ghost.remove();
+  try { duelDrop(d, x, y); } finally { duelDragStop(false); }
+}
+document.addEventListener("pointerup", e => { if (duelDrag && e.pointerId === duelDrag.id) duelDragEnd(duelDrag, e.clientX, e.clientY); });
+document.addEventListener("pointercancel", e => { if (duelDrag && e.pointerId === duelDrag.id) duelDragStop(); });
+document.getElementById("tab-duel").addEventListener("lostpointercapture", e => {
+  if (e.target === e.currentTarget && duelDrag && e.pointerId === duelDrag.id) duelDragStop();
 });
-document.addEventListener("pointercancel", e => {
-  const d = duelDrag;
-  if (!d || e.pointerId !== d.id) return;
-  duelDrag = null;
-  if (d.ghost) { d.ghost.remove(); duelPick = null; drawDuel(); }
-});
+document.addEventListener("visibilitychange", () => { if (document.hidden && duelDrag) duelDragStop(); });
 
 document.addEventListener("click", e => {
   if (duelDropped) return;
