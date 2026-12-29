@@ -337,16 +337,14 @@ async function drawBanner() {
   if (drawBusy || needLogin()) return;
   if (state.coins < BANNER_DRAW_COST) { showToast(`🪙 Il te faut ${BANNER_DRAW_COST} pièces pour un booster de bannières.`); return; }
   drawBusy = true;
-  const r = await api("draw_banner");
+  const request = api("draw_banner");
+  openBannerPack(request);   // le sachet s'affiche tout de suite, la bannière arrive pendant qu'on le déchire
+  await request;
   drawBusy = false;
-  if (r.ok) openBannerPack(r.result.id, r.result.left);
 }
 let pendingBanner = null;   // bannière gagnée mais pas encore dévoilée (sachet fermé avant la fin)
-function openBannerPack(id, left) {
+function openBannerPack(request) {
   closeDrawnBanner();
-  pendingBanner = id;
-  const card = CARD_BY_ID[id.slice(-3)], image = card && cardImage(card);
-  if (image) new Image().src = image;
   const box = document.createElement("div"), pack = document.createElement("div");
   box.id = "draw-modal"; box.className = "modal"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", "Booster de bannières");
   box.innerHTML = `<button class="modal-x" data-draw-close aria-label="Fermer">✕</button><div class="modal-content draw-win"><h2>DÉCHIRE LE BOOSTER</h2><p class="modal-hint">${TEAR_HINT}</p><div class="draw-stage"></div></div>`;
@@ -362,7 +360,18 @@ function openBannerPack(id, left) {
   });
   document.body.appendChild(box);
   pack.className = "booster-pack has-art"; pack.style.backgroundImage = `url('${BANNER_PACK}')`;
-  tearPack(box.querySelector(".draw-stage"), pack, () => { if (box.isConnected) showDrawnBanner(box, id, left); });
+  const won = request.then(async r => {
+    if (!r.ok) { if (box.isConnected) closeDrawnBanner(); return null; }
+    const { id } = r.result, card = CARD_BY_ID[id.slice(-3)], image = card && cardImage(card);
+    pendingBanner = id;
+    if (!box.isConnected) { announceBanner(); refreshBannerViews(); return null; }   // fenêtre fermée avant la réponse
+    if (image) await readyImage(image);
+    return r.result;
+  });
+  tearPack(box.querySelector(".draw-stage"), pack, async () => {
+    const banner = await won;
+    if (banner && box.isConnected) showDrawnBanner(box, banner.id, banner.left);
+  });
   box.querySelector(".tear-pack").focus({ preventScroll: true });
 }
 function showDrawnBanner(box, id, left) {
@@ -381,11 +390,14 @@ function refreshBannerViews() {
   if (currentRoute === "cosmetics") renderCosmetics();
   else if (currentRoute === "shop") renderShop();
 }
+function announceBanner() {
+  if (pendingBanner) { showToast(`🎏 Nouvelle bannière : ${bannerName(pendingBanner)}`); pendingBanner = null; }
+}
 function closeDrawnBanner() {
   const box = document.getElementById("draw-modal");
   if (!box) return;
   box.remove();
-  if (pendingBanner) { showToast(`🎏 Nouvelle bannière : ${bannerName(pendingBanner)}`); pendingBanner = null; }
+  announceBanner();
   refreshBannerViews();
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawnBanner(); });

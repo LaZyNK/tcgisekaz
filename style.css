@@ -722,13 +722,14 @@ body[data-back] .d-deckback { display: block; }
   inset: 0;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.2s;
+  visibility: hidden;   /* sinon le navigateur calcule le mélange de chaque carte, même invisible */
+  transition: opacity 0.2s, visibility 0.2s;
   mix-blend-mode: color-dodge;
   background: radial-gradient(circle at var(--mx, 50%) var(--my, 50%), rgba(255,255,255,0.75), rgba(236,72,153,0.35) 35%, rgba(56,189,248,0.35) 65%, transparent 80%);
 }
 .rarity-R:hover .holo-overlay,
 .rarity-UR:hover .holo-overlay,
-.rarity-SEC:hover .holo-overlay { opacity: 0.85; }
+.rarity-SEC:hover .holo-overlay { opacity: 0.85; visibility: visible; }
 
 .card-header { display: flex; justify-content: space-between; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.01em; margin-bottom: 0.5rem; }
 .card-art {
@@ -971,45 +972,46 @@ select {
 .flip-front { transform: rotateY(180deg); }
 .flip-front .tcg-card { height: 100%; display: flex; flex-direction: column; justify-content: space-between; }
 
-@keyframes revealFlash { 0% { filter: brightness(2.4); } 100% { filter: brightness(1); } }
-.flip-slot.flipped .flip-front { animation: revealFlash 0.5s ease-out; }
+/* Ouverture : on n'anime que `transform` et `opacity`, que la carte graphique gère seule.
+   Animer `filter` ou `box-shadow` oblige à tout redessiner à chaque image et fait saccader (Firefox surtout). */
+.flip-front::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: #fff; opacity: 0; pointer-events: none; z-index: 1; }
+.flip-slot.flipped .flip-front::before { animation: revealFlash 0.5s ease-out; }
+@keyframes revealFlash { from { opacity: 0.7; } to { opacity: 0; } }
 
 /* --- Suspense & explosion pour les cartes rares --- */
 .flip-slot.charging, .flip-slot.bursting { z-index: 20; }
 .flip-slot.charging .flip-back {
   border-color: var(--glow);
-  animation: chargeShake 0.1s linear infinite, chargeGlow 0.9s ease-in forwards;
+  animation: chargeShake 0.1s linear infinite;
 }
+.flip-back::before, .flip-back::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: #fff; opacity: 0; pointer-events: none; }
+.flip-back::before { inset: -2px; background: none; box-shadow: 0 0 70px 14px var(--glow, transparent); }
+.flip-slot.charging .flip-back::before { animation: chargeGlow 0.9s ease-in forwards; }
+.flip-slot.charging .flip-back::after { animation: chargeLight 0.9s ease-in forwards; }
 @keyframes chargeShake {
   0%, 100% { transform: translate(0, 0) rotate(0); }
   25%      { transform: translate(-3px, 2px) rotate(-1.2deg); }
   50%      { transform: translate(3px, -2px) rotate(1.2deg); }
   75%      { transform: translate(-2px, -3px) rotate(-0.8deg); }
 }
-@keyframes chargeGlow {
-  from { box-shadow: 0 0 15px var(--glow); filter: brightness(1); }
-  to   { box-shadow: 0 0 70px 14px var(--glow); filter: brightness(1.8); }
-}
+@keyframes chargeGlow { from { opacity: 0; } to { opacity: 1; } }
+@keyframes chargeLight { from { opacity: 0; } to { opacity: 0.22; } }
 
 .reveal-burst { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; z-index: 30; }
 .reveal-burst::before {
   content: "";
   position: absolute;
-  width: 40px; height: 40px;
-  margin: -20px 0 0 -20px;
-  border-radius: 50%;
-  border: 4px solid var(--c);
-  box-shadow: 0 0 30px var(--c);
+  width: 400px; height: 400px;
+  margin: -200px 0 0 -200px;
+  background: radial-gradient(closest-side, transparent 72%, var(--c) 86%, transparent);
   animation: ringExpand 0.8s ease-out forwards;
 }
-@keyframes ringExpand { from { transform: scale(0.2); opacity: 1; } to { transform: scale(9); opacity: 0; } }
+@keyframes ringExpand { from { transform: scale(0.02); opacity: 1; } to { transform: scale(1); opacity: 0; } }
 .reveal-particle {
   position: absolute;
-  width: 8px; height: 8px;
-  margin: -4px 0 0 -4px;
-  border-radius: 50%;
-  background: var(--c);
-  box-shadow: 0 0 10px var(--c);
+  width: 22px; height: 22px;
+  margin: -11px 0 0 -11px;
+  background: radial-gradient(closest-side, var(--c) 34%, color-mix(in srgb, var(--c) 45%, transparent) 42%, transparent);
   animation: particleFly 0.9s ease-out forwards;
 }
 @keyframes particleFly {
@@ -1036,9 +1038,10 @@ select {
   80% { transform: translate(3px, -2px); }
 }
 
-.flip-slot.flipped[data-rarity="UR"] .tcg-card,
-.flip-slot.flipped[data-rarity="SEC"] .tcg-card { animation: rareGlowPulse 2s ease-in-out infinite; }
-@keyframes rareGlowPulse { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.2); } }
+.flip-front::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: #fff; opacity: 0; pointer-events: none; }
+.flip-slot.flipped[data-rarity="UR"] .flip-front::after,
+.flip-slot.flipped[data-rarity="SEC"] .flip-front::after { animation: rareGlowPulse 2s ease-in-out infinite; }
+@keyframes rareGlowPulse { 50% { opacity: 0.1; } }
 
 /* =====================================================================
    NOTIFICATION (PARCHEMIN)
@@ -1125,6 +1128,8 @@ select {
 }
 /* Mêmes effets, choisis dans Paramètres */
 .no-petals .sakura { display: none; }
+/* Sous une fenêtre d'ouverture, le décor ne se voit pas : inutile de l'animer */
+body:has(> #draw-modal, #pack-modal:not(.hidden)) .sakura { display: none; }
 .no-motion *, .no-motion *::before, .no-motion *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 
 /* =====================================================================
@@ -1282,22 +1287,22 @@ select {
   transform: scale(1.12); margin: 1rem 0;
 }
 .tear-pack:active { cursor: grabbing; }
-.tear-clone, .tear-clone:hover { position: absolute !important; inset: 0; width: 100% !important; height: 100% !important; transform: none !important; animation: none !important; pointer-events: none; }
+.tear-clone, .tear-clone:hover { position: absolute !important; inset: 0; width: 100% !important; height: 100% !important; transform: none !important; animation: none !important; filter: none !important; pointer-events: none; }
 .tear-bottom { clip-path: inset(var(--top) 0 0 0); }
 .tear-attached { clip-path: inset(0 0 calc(100% - var(--top)) 0); }
 .tear-torn { clip-path: inset(0 100% calc(100% - var(--top)) 0); transform: rotate(10deg) translateY(-3px) !important; }
 .tear-topwrap { position: absolute; inset: 0; }
 .tear-line {
   position: absolute; left: 4%; right: 4%; top: var(--top); height: 0; pointer-events: none;
-  border-top: 3px dashed rgba(255, 255, 255, 0.85); filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.8));
+  border-top: 3px dashed rgba(255, 255, 255, 0.85);
   animation: tearPulse 1.2s ease-in-out infinite;
 }
 @keyframes tearPulse { 50% { opacity: 0.35; } }
 .tear-pack.started .tear-line { animation: none; opacity: 0.55; }
 .tear-glow {
-  position: absolute; left: 0; top: calc(var(--top) - 3px); height: 6px; width: 0; pointer-events: none;
-  background: linear-gradient(90deg, rgba(250, 204, 21, 0), #fde68a 70%, #fff);
-  box-shadow: 0 0 18px 6px rgba(250, 204, 21, 0.85); z-index: 3;
+  position: absolute; left: 0; right: 0; top: calc(var(--top) - 20px); height: 40px; pointer-events: none; z-index: 3;
+  transform: scaleX(0); transform-origin: 0 50%;
+  background: linear-gradient(transparent, rgba(250, 204, 21, 0.5) 36%, #fff6d5 44%, #fff 50%, #fff6d5 56%, rgba(250, 204, 21, 0.5) 64%, transparent);
 }
 .tear-dot {
   position: absolute; left: 0; top: var(--top); width: 38px; height: 38px; margin: -19px 0 0 -19px; z-index: 4; pointer-events: none;
@@ -1307,13 +1312,19 @@ select {
 }
 .tear-pack.started .tear-dot { animation: none; }
 @keyframes dotHint { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(26px); } }
-.tear-pack.done .tear-topwrap { animation: tearFly 0.8s cubic-bezier(0.3, 0, 0.7, 0.4) forwards; z-index: 5; }
+.tear-pack.done .tear-topwrap { animation: tearFly 0.6s cubic-bezier(0.3, 0, 0.7, 0.4) forwards; z-index: 5; }
 @keyframes tearFly { to { transform: translate(60px, -420px) rotate(32deg); opacity: 0; } }
 .tear-pack.done .tear-line, .tear-pack.done .tear-dot { opacity: 0; transition: opacity 0.1s; }
-.tear-pack.done .tear-glow { animation: tearFlash 0.8s ease-out forwards; }
-@keyframes tearFlash { 0% { height: 6px; opacity: 1; } 100% { height: 300px; top: -200px; opacity: 0; } }
-.tear-pack.done .tear-bottom { animation: packBurst 0.85s ease-in forwards; }
-@keyframes packBurst { 0% { filter: brightness(1); } 70% { filter: brightness(2.2); transform: scale(1.04); } 100% { filter: brightness(3); opacity: 0; } }
+.tear-pack.done .tear-glow { animation: tearFlash 0.6s ease-out forwards; }
+@keyframes tearFlash { to { transform: scale(1, 2.5); opacity: 0; } }
+.tear-pack.done .tear-bottom { animation: packBurst 0.6s ease-in forwards !important; }
+@keyframes packBurst { 70% { opacity: 1; } 100% { opacity: 0; } }
+.tear-pack::after {
+  content: ""; position: absolute; inset: -20%; z-index: 4; pointer-events: none; opacity: 0;
+  background: radial-gradient(closest-side, #fff, rgba(255, 240, 190, 0.75) 45%, transparent);
+}
+.tear-pack.done::after { animation: packLight 0.6s ease-in forwards; }
+@keyframes packLight { 0% { opacity: 0; transform: scale(0.5); } 75% { opacity: 0.85; } 100% { opacity: 0; transform: scale(1.1); } }
 
 .seq-stage { display: flex; justify-content: center; align-items: center; gap: 1.2rem; margin: 0.4rem 0 1.2rem; }
 .seq-col { display: flex; justify-content: center; align-items: center; }
@@ -1444,7 +1455,7 @@ button:disabled.soc-btn { opacity: .45; cursor: not-allowed; }
 .draw-new { color: #ffd98a; font-weight: 700; margin-bottom: .8rem; }
 .draw-banner { height: clamp(110px, 22vw, 170px); border: 2px solid #ffd98a; border-radius: 10px; box-shadow: 0 0 40px rgba(255, 180, 84, .45); animation: drawOpen .8s cubic-bezier(.2, .8, .25, 1); }
 .draw-win .modal-actions { animation: drawFade .4s .85s backwards; }
-@keyframes drawOpen { 0% { clip-path: inset(0 50% 0 50%); filter: brightness(3); } 60% { filter: brightness(1.6); } 100% { clip-path: inset(-60px -60px); filter: none; } }
+@keyframes drawOpen { 0% { clip-path: inset(0 50% 0 50%); } 100% { clip-path: inset(-60px -60px); } }
 @keyframes drawFade { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .draw-win * { animation: none !important; } }
 

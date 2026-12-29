@@ -435,7 +435,7 @@ function tearPack(stage, src, onOpen) {
     attached.style.clipPath = `inset(0 0 ${100 - TOP}% ${x}%)`;
     torn.style.clipPath = `inset(0 ${100 - x}% ${100 - TOP}% 0)`;
     torn.style.transformOrigin = `${x}% ${TOP}%`;
-    glow.style.width = `${x}%`;
+    glow.style.transform = `scaleX(${progress})`;
     dot.style.left = `${x}%`;
     pack.classList.toggle("started", progress > 0.02);
   };
@@ -444,7 +444,7 @@ function tearPack(stage, src, onOpen) {
     finished = true;
     progress = 1; paint();
     pack.classList.add("done");
-    setTimeout(onOpen, 850);
+    setTimeout(onOpen, 600);
   };
   const move = e => {
     const r = pack.getBoundingClientRect();
@@ -472,6 +472,13 @@ function tearPack(stage, src, onOpen) {
   paint();
 }
 
+// Charge et décode une image à l'avance : résolu quand elle peut s'afficher d'un coup (ou après 1,5 s, pour ne jamais bloquer)
+function readyImage(src) {
+  const img = new Image();
+  img.src = src;
+  return Promise.race([img.decode().catch(() => {}), new Promise(res => setTimeout(res, 1500))]).then(() => img);
+}
+
 let isOpeningPack = false;
 
 // Combien de boosters l'édition choisie peut-on ouvrir : déjà en stock, ou en achetant avec les pièces / diamants
@@ -490,20 +497,13 @@ async function openPack(count = 1, autoBuy = false) {
   }
 
   isOpeningPack = true;
-  let pulled, discovery = 0, discoveryGems = 0;
+  let pulled = [], discovery = 0, discoveryGems = 0;
+  let request = null;     // réponse du serveur : on déchire le sachet pendant qu'elle arrive
   const bonusById = {};   // bonus de 1re découverte par carte
   if (serverMode()) {
     // Le tirage est fait par le serveur ; le navigateur n'affiche que le résultat
-    const r = await api("open_pack", { edition: state.edition, count, autoBuy });
-    if (!r.ok) { isOpeningPack = false; return; }
-    pulled = r.result.cards.map(id => CARD_BY_ID[id]).filter(Boolean);
-    discovery = r.result.discovery || 0;
-    discoveryGems = r.result.discoveryGems || 0;
-    (r.result.bonuses || []).forEach(b => { bonusById[b.id] = b; });
-    // Précharge les illustrations pour qu'elles soient prêtes au retournement
-    pulled.forEach(c => { if (cardImage(c)) new Image().src = cardImage(c); });
+    request = api("open_pack", { edition: state.edition, count, autoBuy });
   } else {
-    pulled = [];
     for (let n = 0; n < count; n++) {
       if (isIsekaz) {
         state.gems -= ISEKAZ_COST;
@@ -530,10 +530,11 @@ async function openPack(count = 1, autoBuy = false) {
     saveState();
   }
   const bonusText = b => `+🪙 ${b.coins}${b.gems ? ` +💎 ${b.gems}` : ""}`;
-  if (discovery > 0 || discoveryGems > 0) setTimeout(() => showToast(`🆕 Nouvelles cartes découvertes : ${bonusText({ coins: discovery, gems: discoveryGems })}`), 3500);
+  const announceDiscoveries = () => {
+    if (discovery > 0 || discoveryGems > 0) setTimeout(() => showToast(`🆕 Nouvelles cartes découvertes : ${bonusText({ coins: discovery, gems: discoveryGems })}`), 3500);
+  };
 
   // Ouverture interactive : on déchire le booster à la main, puis les cartes se dévoilent une par une
-  isOpeningPack = false;
   const modal = document.getElementById("pack-modal");
   const container = document.getElementById("opened-cards-container");
   const closeBtn = document.getElementById("btn-close-modal");
@@ -580,11 +581,19 @@ async function openPack(count = 1, autoBuy = false) {
 
   // Plusieurs boosters : on les enchaîne un par un (déchirage + cartes), sans fermer la fenêtre
   const packSize = isIsekaz ? ISEKAZ_CARDS : 5;
-  const packsList = [];
-  for (let i = 0; i < pulled.length; i += packSize) packsList.push(pulled.slice(i, i + packSize));
-  let packIdx = 0, cur = packsList[0];
-  const multi = packsList.length > 1;
-  const packTitle = base => multi ? `${base} • ${packIdx + 1}/${packsList.length}` : base;
+  const packsList = [], imageReady = {};
+  let packIdx = 0, cur = [];
+  const multi = count > 1;
+  const packTitle = base => multi ? `${base} • ${packIdx + 1}/${count}` : base;
+  const dealCards = async () => {
+    for (let i = 0; i < pulled.length; i += packSize) packsList.push(pulled.slice(i, i + packSize));
+    cur = packsList[0];
+    announceDiscoveries();
+    // Prépare les illustrations booster par booster : celles du premier passent avant les autres
+    for (const cards of packsList) {
+      await Promise.all(cards.map(c => cardImage(c) && (imageReady[c.id] = imageReady[c.id] || readyImage(cardImage(c)))));
+    }
+  };
   const SUSPENSE = { R: 500, UR: 900, SEC: 1400 };
   const slotHTML = (card, idx, faceUp) => `
     <div class="flip-slot${faceUp ? "" : ""}" data-rarity="${card.rarity}" data-index="${idx}">
@@ -644,6 +653,7 @@ async function openPack(count = 1, autoBuy = false) {
     };
 
     let idx = 0, busy = false;
+    const suspense = card => SUSPENSE[card.rarity] ? new Promise(res => setTimeout(res, SUSPENSE[card.rarity])) : null;
     const step = () => {
       if (busy || idx >= cur.length) return;
       busy = true;
@@ -689,10 +699,8 @@ async function openPack(count = 1, autoBuy = false) {
           busy = false;
         }
       };
-      if (SUSPENSE[card.rarity]) {
-        left.classList.add("charging");
-        setTimeout(go, SUSPENSE[card.rarity]);
-      } else go();
+      if (SUSPENSE[card.rarity]) left.classList.add("charging");
+      Promise.all([suspense(card), imageReady[card.id]]).then(go);   // jamais de carte retournée sans son illustration
     };
     left.addEventListener("click", step);
   };
@@ -701,11 +709,32 @@ async function openPack(count = 1, autoBuy = false) {
   const startTear = () => {
     title.textContent = packTitle("DÉCHIRE LE BOOSTER");
     hint.textContent = TEAR_HINT;
-    tearPack(stage, document.getElementById("booster-pack"), startSequence);
+    tearPack(stage, document.getElementById("booster-pack"), async () => {
+      if (request) {
+        hint.textContent = "Les cartes arrivent…";
+        if (!await request) return;
+      }
+      if (stage.isConnected) startSequence();
+    });
   };
 
   modal.classList.remove("hidden");
   startTear();
+  if (request) {
+    request = request.then(r => {
+      isOpeningPack = false;
+      if (!r.ok) { if (stage.isConnected) closePackModal(); return false; }
+      pulled = r.result.cards.map(id => CARD_BY_ID[id]).filter(Boolean);
+      discovery = r.result.discovery || 0;
+      discoveryGems = r.result.discoveryGems || 0;
+      (r.result.bonuses || []).forEach(b => { bonusById[b.id] = b; });
+      dealCards();
+      return true;
+    });
+  } else {
+    isOpeningPack = false;
+    dealCards();
+  }
 }
 
 document.getElementById("btn-open-pack").addEventListener("click", () => openPack());
@@ -1153,9 +1182,16 @@ document.getElementById("btn-recycle-slabs").addEventListener("click", () => {
 });
 
 /* --- EFFET HOLOGRAPHIQUE (un seul écouteur pour toutes les cartes) --- */
+let tiltEvent = null;   // un seul calcul par image affichée, même si la souris envoie bien plus d'événements
 document.addEventListener("mousemove", e => {
+  if (!tiltEvent) requestAnimationFrame(tiltCard);
+  tiltEvent = e;
+});
+function tiltCard() {
+  const e = tiltEvent;
+  tiltEvent = null;
   const card = e.target.closest && e.target.closest(".tcg-card");
-  if (!card) return;
+  if (!card || !card.matches(":hover")) return;
   const rect = card.getBoundingClientRect();
   const x = ((e.clientX - rect.left) / rect.width) * 100;
   const y = ((e.clientY - rect.top) / rect.height) * 100;
@@ -1164,7 +1200,7 @@ document.addEventListener("mousemove", e => {
   const rotY = ((x - 50) / 50) * 10;
   const rotX = ((50 - y) / 50) * 10;
   card.style.transform = `perspective(600px) rotateX(${rotX}deg) rotateY(${rotY}deg)`;
-});
+}
 
 document.addEventListener("mouseout", e => {
   const card = e.target.closest && e.target.closest(".tcg-card");
